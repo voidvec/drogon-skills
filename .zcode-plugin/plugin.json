@@ -1,0 +1,22 @@
+{
+  "name": "drogon",
+  "version": "0.2.0",
+  "description": "Drogon C++ 后端开发规则与技能: 基于 Drogon 框架编写正确的异步代码, 避开回调/事件循环等高频陷阱。适用于 Claude Code 与 ZCode。",
+  "author": {
+    "name": "voidvec"
+  },
+  "license": "MIT",
+  "repository": "https://github.com/voidvec/drogon-claude-plugin",
+  "homepage": "https://github.com/voidvec/drogon-claude-plugin#readme",
+  "keywords": [
+    "drogon",
+    "cpp",
+    "c++",
+    "web-framework",
+    "async",
+    "http-server",
+    "orm",
+    "backend"
+  ],
+  "skills": "skills"
+}
