@@ -13,6 +13,12 @@
 
 面向基于 [Drogon](https://github.com/drogonframework/drogon) C++ HTTP 框架应用项目的**多宿主 coding agent 插件**（Claude Code、ZCode、Codex、Cursor、VS Code、Gemini CLI、Qoder、CodeBuddy、Trae 等，共 16 家宿主）。提供 AI 辅助开发规则与 **22 个代码生成技能**，让 AI 产出正确、地道的异步代码，避开回调 / 事件循环的高频陷阱。
 
+> [!TIP]
+> **配套工程实战手册**：如果你正在系统学习用现代 C++20 + Drogon 构建生产级后端（覆盖 Docker 极速闭环、PostgreSQL 异步事务、Redis 缓存、C++20 协程、AOP 中间件、WebSocket 实时推送、JWT/OAuth2、百 MB 多阶段容器压测，以及第 12 章对 `drogon-skills` 22 个技能的完整工作流实战），欢迎阅读作者配套编写的 12 章电子书 **《现代 C++ 后端实战手册》**：
+> - 📖 **¥0 免费试读版（第 1 章 + 第 12 章完整精排 PDF）**：[立即免费领取](https://mbd.pub/o/bread/YZaXk5ppZw==)
+> - 🚀 **完整版 12 章 + 离线 Markdown + 概念导图（早鸟 ¥99）**：[查看商品详情](https://mbd.pub/o/bread/YZaXk5lwZg==)
+> - 🌐 **作者技术博客**：[CodeVerse \| 技术宇宙](https://voidvec.github.io/) · 微信公众号：`王小c`（后台回复 `drogon` 获取试读）
+
 ## 安装
 
 ### 方式 A：宿主原生安装（推荐）

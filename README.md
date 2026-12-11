@@ -13,6 +13,12 @@
 
 A multi-host coding-agent plugin (Claude Code, ZCode, Codex, Cursor, VS Code, Gemini CLI, Qoder, CodeBuddy, Trae & more — 16 hosts in total) for application projects built on the [Drogon](https://github.com/drogonframework/drogon) C++ HTTP framework. It provides AI-assisted development rules and **22 code-generation skills** so the assistant produces correct, idiomatic asynchronous code and avoids the frequent traps around callbacks and the event loop.
 
+> [!TIP]
+> **Companion Handbook (Chinese) / 配套工程实战手册**：If you're building production backends with modern C++20 & Drogon (Docker quickstart, async PostgreSQL transactions, Redis caching, C++20 coroutines, AOP middleware, WebSocket pub/sub, JWT/OAuth2, container tuning, plus Chapter 12's full workflow using all 22 `drogon-skills`), check out the 12-chapter handbook **《现代 C++ 后端实战手册》**:
+> - 📖 **Free Trial PDF (Ch. 1 + Ch. 12, ¥0)**: [Download Free Trial](https://mbd.pub/o/bread/YZaXk5ppZw==)
+> - 🚀 **Full 12-Chapter Edition + Offline Markdown + Diagrams (Early Bird ¥99)**: [View Details](https://mbd.pub/o/bread/YZaXk5lwZg==)
+> - 🌐 **Blog**: [CodeVerse \| 技术宇宙](https://voidvec.github.io/) · WeChat OA: `王小c` (reply `drogon` for free trial)
+
 ## Installation
 
 ### Option A: Host-native installation (recommended)
