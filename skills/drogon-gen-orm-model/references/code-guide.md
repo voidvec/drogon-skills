@@ -1,42 +1,42 @@
-# drogon-gen-orm-model 实现指南
+# drogon-gen-orm-model Implementation Guide
 
-所有命令行参数与 model.json 字段均按 drogon v1.9.13 源码核对（`drogon_ctl/create_model.cc`、`drogon_ctl/create_model.h`、`drogon_ctl/templates/model_h.csp`）。
+All command-line parameters and model.json fields were verified against the drogon v1.9.13 sources (`drogon_ctl/create_model.cc`, `drogon_ctl/create_model.h`, `drogon_ctl/templates/model_h.csp`).
 
-## 1. 参数验证
+## 1. Parameter Validation
 
-生成前逐项检查，缺一即终止并报告，不猜测默认值：
+Check each item before generating; stop and report at the first failure — never guess defaults:
 
-- `db_type` 只能是 `postgresql` / `mysql` / `sqlite3`（`createModel` 在 create_model.cc:964-968 读 `rdbms` 并转小写后分派，三种都不匹配时落到最后的 else：create_model.cc:1308-1312 打 "Does not support <dbType>" 并 exit(1)）。
-- PG/MySQL：`dbname` 与 `user` 必填，为空时工具 exit(1)（create_model.cc:1014-1028）；`host` 默认 `127.0.0.1`；**MySQL 的 `port` 默认值同样是 5432**（create_model.cc:1125），MySQL 必须显式写 `"port": 3306`。
-- SQLite3：`filename` 必填（create_model.cc:1230-1236）。
-- 密码键 `passwd` 与 `password` 都接受，`passwd` 优先（create_model.cc:1029-1033）。
-- 数据库账号需有表读权限：PG 权限不足时逐表打印 "please check privileges on the table"（create_model.cc:254-257）。
-- `model.json` 必须存在于模型目录内，缺失/不可读/JSON 格式错误分别报错退出（create_model.cc:1327-1366）。
+- `db_type` can only be `postgresql` / `mysql` / `sqlite3` (`createModel` reads `rdbms` and dispatches after lowercasing at create_model.cc:964-968; when none of the three match it falls into the final else: create_model.cc:1308-1312 prints "Does not support <dbType>" and exit(1)).
+- PG/MySQL: `dbname` and `user` are required; the tool exit(1)s when empty (create_model.cc:1014-1028); `host` defaults to `127.0.0.1`; **MySQL's `port` default is also 5432** (create_model.cc:1125) — MySQL must explicitly write `"port": 3306`.
+- SQLite3: `filename` is required (create_model.cc:1230-1236).
+- Both password keys `passwd` and `password` are accepted, with `passwd` taking precedence (create_model.cc:1029-1033).
+- The database account needs table read permission: with insufficient PG privileges the tool prints "please check privileges on the table" per table (create_model.cc:254-257).
+- `model.json` must exist inside the model directory; missing / unreadable / malformed JSON each report an error and exit (create_model.cc:1327-1366).
 
-## 2. drogon_ctl create model 用法（源码核对）
+## 2. drogon_ctl create model Usage (source-verified)
 
-命令形式：`drogon_ctl create model [选项] <模型目录>...`，`<模型目录>` 内含 `model.json`。
+Command form: `drogon_ctl create model [options] <model directory>...`, where `<model directory>` contains `model.json`.
 
-### 命令行参数（全部在 create_model.cc:1369-1426 handleCommand 解析）
+### Command-line parameters (all parsed by handleCommand at create_model.cc:1369-1426)
 
-| 参数 | 作用 | 源码位置 |
+| Parameter | Purpose | Source location |
 |------|------|----------|
-| `--table=<表名>` | 只为指定单表生成模型 | create_model.cc:1379-1385 |
-| `-f` | 强制覆盖，跳过 y/n 交互确认 | create_model.cc:1387-1394 |
-| `-o <目录>` / `--output <目录>` | 输出目录与 model.json 所在目录分离 | create_model.cc:1395-1409 |
-| `--clear-output` | 生成前先删除输出目录内所有 .h/.cc（隐含 -f，删除前仍有一次 y/n 确认） | create_model.cc:1411-1420, 976-1007 |
+| `--table=<table name>` | generate a model for only the specified single table | create_model.cc:1379-1385 |
+| `-f` | force overwrite, skip the y/n interactive confirmation | create_model.cc:1387-1394 |
+| `-o <dir>` / `--output <dir>` | separate the output directory from the directory holding model.json | create_model.cc:1395-1409 |
+| `--clear-output` | delete all .h/.cc in the output directory before generating (implies -f; still one y/n confirmation before deletion) | create_model.cc:1411-1420, 976-1007 |
 
-**与网上常见说法不符（以源码为准）**：`-a`、`--conns`、`--r`、`--restful` 等参数**并不存在**，连接串也不能从命令行传入。全库生成、关系映射、restful 控制器全部由 model.json 配置驱动：
+**Contrary to common online claims (the sources are authoritative)**: parameters such as `-a`, `--conns`, `--r`, `--restful` **do not exist**, and connection strings cannot be passed on the command line. Whole-database generation, relationship mapping, and restful controllers are all driven by model.json configuration:
 
-- **全库生成**：`"tables": []`（空数组或缺省）时枚举库中全部表（create_model.cc:1075-1082）；填表名数组则只生成指定表，表名统一转小写（create_model.cc:1088-1091）。
-- **关系映射（--r 的真实形态）**：model.json `relationships` 节；且 v1.9.13 会**自动检测外键**——PG/MySQL/SQLite3 分别查 information_schema / `PRAGMA foreign_key_list`，自动追加双向 "has one" 关系，用户显式配置优先（create_model.cc:181-218、454-487、688-713、899-917）。
-- **restful 控制器（--restful 的真实形态）**：model.json `restful_api_controllers` 节 `enabled: true`（create_model.cc:1428-1605）。
+- **Whole-database generation**: with `"tables": []` (empty array or absent) all tables in the database are enumerated (create_model.cc:1075-1082); filling in a table-name array generates only the specified tables, with names uniformly lowercased (create_model.cc:1088-1091).
+- **Relationship mapping (the real form of --r)**: the model.json `relationships` section; moreover v1.9.13 **auto-detects foreign keys** — PG/MySQL/SQLite3 query information_schema / `PRAGMA foreign_key_list` respectively and automatically append bidirectional "has one" relationships, with explicitly configured user entries taking precedence (create_model.cc:181-218, 454-487, 688-713, 899-917).
+- **Restful controllers (the real form of --restful)**: the model.json `restful_api_controllers` section with `enabled: true` (create_model.cc:1428-1605).
 
-### model.json 关键字段
+### Key model.json fields
 
-连接：`rdbms` / `host` / `port` / `dbname` / `user` / `passwd`（或 `password`）/ `client_encoding`；PG 专用 `schema`（默认 `public`，非 public 时生成代码多嵌套一层同名 namespace，create_model.cc:241-244）。
+Connection: `rdbms` / `host` / `port` / `dbname` / `user` / `passwd` (or `password`) / `client_encoding`; PG-only `schema` (defaults to `public`; when not public the generated code nests one extra same-named namespace, create_model.cc:241-244).
 
-关系映射（字段校验见 create_model.h:211-281；完整样板见 templates/model_json.csp）：
+Relationship mapping (field validation at create_model.h:211-281; full boilerplate in templates/model_json.csp):
 
 ```json
 "relationships": {
@@ -52,45 +52,45 @@
 }
 ```
 
-`type` 取 `has one` / `has many` / `many to many`；`many to many` 还需 `pivot_table: {table_name, original_key, target_key}`；可选 `original_table_alias` / `target_table_alias` 改生成方法名。列值读写转换用 `convert` 节（`after_db_read` / `before_db_write` / `includes`，create_model.h:138-209）。
+`type` takes `has one` / `has many` / `many to many`; `many to many` also requires `pivot_table: {table_name, original_key, target_key}`; optional `original_table_alias` / `target_table_alias` rename the generated methods. Column value read/write conversion uses the `convert` section (`after_db_read` / `before_db_write` / `includes`, create_model.h:138-209).
 
-restful 控制器节：`enabled`、`resource_uri`、`class_name`、`filters` 数组、`db_client`（`name`/`is_fast`，须与应用 config 一致）、`directory`（默认 `controllers`）、`generate_base_only`（true 时只生成 `*Base` 类，避免覆盖自定义子类，create_model.cc:1552-1575）。
+Restful controller section: `enabled`, `resource_uri`, `class_name`, `filters` array, `db_client` (`name`/`is_fast`, must match the application config), `directory` (defaults to `controllers`), `generate_base_only` (when true only the `*Base` classes are generated, avoiding overwriting custom subclasses, create_model.cc:1552-1575).
 
-⚠️ `resource_uri` / `class_name` 的**代码默认值都是字符串 `"/*"`**（`create_model.cc:1443` 与 `:1451`），`*` 一律替换成**模型类名**（`tableInfo["className"]`，由表名转成的驼峰，不是表名本身）：
+⚠️ The **code defaults of both `resource_uri` and `class_name` are the string `"/*"`** (`create_model.cc:1443` and `:1451`), and every `*` is replaced with the **model class name** (`tableInfo["className"]`, the camelCase derived from the table name — not the table name itself):
 
-| 键 | 替换后处理 | 表 `user_info` 的缺省结果 |
+| Key | Post-replacement processing | Default result for table `user_info` |
 |----|-----------|------------------------|
-| `resource_uri` | 整串 `tolower`（`:1446-1449`） | `/userinfo` |
-| `class_name` | 不转小写；`::` 转 `_` 当文件名（`:1451-1456`） | 类名 `UserInfo`（**与模型同名**，不是 `RestfulUserInfoCtrl`） |
+| `resource_uri` | whole string `tolower` (`:1446-1449`) | `/userinfo` |
+| `class_name` | not lowercased; `::` becomes `_` in the file name (`:1451-1456`) | class `UserInfo` (**same name as the model**, not `RestfulUserInfoCtrl`) |
 
-示例 `model.json`（`drogon_ctl/templates/model_json.csp:85-88`）里显式写着 `"resource_uri": "/*"` 与 `"class_name": "Restful*Ctrl"`，注释还写 "by default"——那句注释只解释了示例值：省略 `class_name` 时 fallback 是 `"/*"`，得到的是与模型同名的控制器类。想要 `Restful*Ctrl` 风格必须自己显式写出来；同理上游注释说 "the asterisk represents the table name" 也不准确，实际替换源是类名。
+The example `model.json` (`drogon_ctl/templates/model_json.csp:85-88`) explicitly writes `"resource_uri": "/*"` and `"class_name": "Restful*Ctrl"`, with a comment saying "by default" — that comment only explains the example values: omitting `class_name` falls back to `"/*"`, which yields a controller class named after the model. To get the `Restful*Ctrl` style you must write it out explicitly yourself; likewise the upstream comment "the asterisk stands for the table name" is inaccurate — the actual replacement source is the class name.
 
-### 完整命令示例
+### Complete command example
 
-PostgreSQL（authforge 生产模式，model.json 放在 src/models/ 下）：
+PostgreSQL (authforge production mode, with model.json placed under src/models/):
 
 ```bash
-mkdir -p src/models        # 先把写好的 model.json 放入该目录
-echo "y" | drogon_ctl create model src/models          # 全库（y 应答覆盖确认）
-drogon_ctl create model --table=users src/models       # 单表（确认仍需 y，或加 -f）
-drogon_ctl create model -f -o build/gen src/models     # model.json 与输出目录分离
+mkdir -p src/models        # put the prepared model.json into this directory first
+echo "y" | drogon_ctl create model src/models          # whole database (y answers the overwrite confirmation)
+drogon_ctl create model --table=users src/models       # single table (confirmation still needs y, or add -f)
+drogon_ctl create model -f -o build/gen src/models     # separate model.json from the output directory
 ```
 
-MySQL：model.json 改 `"rdbms": "mysql"` 并**显式写 `"port": 3306`**，命令完全相同。SQLite3：改 `"rdbms": "sqlite3"` + `"filename"`。
+MySQL: change model.json to `"rdbms": "mysql"` and **explicitly write `"port": 3306`**; the commands are identical. SQLite3: change to `"rdbms": "sqlite3"` + `"filename"`.
 
-## 3. 生成物结构与约定
+## 3. Generated Artifact Structure and Conventions
 
-每张表生成 `<ClassName>.h` + `<ClassName>.cc`（create_model.cc:491-497）。类名由表名按下划线转驼峰得到（`pay_order` → `PayOrder`，create_model.h:47-79）。文件头带 `DO NOT EDIT. This file is generated by drogon_ctl`（templates/model_h.csp:7）。
+Each table generates `<ClassName>.h` + `<ClassName>.cc` (create_model.cc:491-497). The class name comes from the table name via underscore-to-camelCase conversion (`pay_order` → `PayOrder`, create_model.h:47-79). File headers carry `DO NOT EDIT. This file is generated by drogon_ctl` (templates/model_h.csp:7).
 
-- 命名空间 `drogon_model::<dbname>`（PG 非 public schema 再嵌套一层）。
-- 表元信息是**静态成员而非宏**——旧资料常写的 `TABLE_NAME`/`primaryKey` 宏在本版本不存在，以源码为准：`Cols::_xxx` 列名常量、`tableName`、`primaryKeyNumber`、`primaryKeyName`、`PrimaryKeyType`（单主键=列类型；多主键=`std::tuple`，且 sqlite3 多主键会清除自动增量标记，create_model.cc:887-892）。
-- 每列生成 `getValueOfXxx()`（NULL 返回默认值）/ `getXxx()`（shared_ptr）/ `setXxx()`，另有 `toJson()`、`validateJsonForCreation/Update()`；关系表生成 `get<目标类>(clientPtr)` 同步版与 `(clientPtr, rcb, ecb)` 回调版（model_h.csp:209-306）。
-- 类内 friend 声明使 `Mapper<T>` / `BaseBuilder` / `CoroMapper` 可访问私有成员（model_h.csp:308-315）。类型映射规则在工具内部（PG `numeric`→`std::string`、`timestamp`→`trantor::Date`、`bytea`→`std::vector<char>`；MySQL `unsigned`→`u` 前缀、`tinyint`→`int8_t`，create_model.cc:273-329、584-648）——这是必须生成、不能手写的根本原因。
-- **定制纪律**：业务逻辑写在独立 Repository/服务层（authforge 的 Postgres*Repository 模式）或包装类中，绝不改生成文件。改表后重跑生成命令；authforge 流程为"备份到 models_backup/（gitignore）→ 重生成 → 头文件 mv 到 include/ 目录"（scripts/backend/generate-models.sh）。
+- Namespace `drogon_model::<dbname>` (one extra nesting level for a PG non-public schema).
+- Table metadata is **static members, not macros** — the `TABLE_NAME`/`primaryKey` macros often cited in older material do not exist in this version; per the sources: `Cols::_xxx` column-name constants, `tableName`, `primaryKeyNumber`, `primaryKeyName`, `PrimaryKeyType` (single primary key = column type; multiple primary keys = `std::tuple`, and sqlite3 multi-primary keys clear the auto-increment flag, create_model.cc:887-892).
+- Each column generates `getValueOfXxx()` (returns a default value for NULL) / `getXxx()` (shared_ptr) / `setXxx()`, plus `toJson()`, `validateJsonForCreation/Update()`; relationship tables generate a synchronous `get<TargetClass>(clientPtr)` and a `(clientPtr, rcb, ecb)` callback version (model_h.csp:209-306).
+- In-class friend declarations let `Mapper<T>` / `BaseBuilder` / `CoroMapper` access private members (model_h.csp:308-315). Type-mapping rules live inside the tool (PG `numeric`→`std::string`, `timestamp`→`trantor::Date`, `bytea`→`std::vector<char>`; MySQL `unsigned`→`u` prefix, `tinyint`→`int8_t`, create_model.cc:273-329, 584-648) — this is the fundamental reason they must be generated, never hand-written.
+- **Customization discipline**: put business logic in a separate Repository/service layer (authforge's Postgres*Repository pattern) or wrapper classes; never touch the generated files. Re-run the generation command after table changes; the authforge flow is "backup to models_backup/ (gitignored) → regenerate → mv the headers into the include/ directory" (scripts/backend/generate-models.sh).
 
-## 4. CMake 集成
+## 4. CMake Integration
 
-**模式 A：add_custom_command 自动生成**（表结构频繁变动、CI 可连库时）。以生成文件为 OUTPUT，`-f` 免交互，DEPENDS 写 model.json：
+**Pattern A: add_custom_command auto-generation** (frequently changing table schemas, CI able to reach the database). Use the generated files as OUTPUT, `-f` for non-interactive, and list model.json in DEPENDS:
 
 ```cmake
 file(GLOB MODEL_SRCS ${CMAKE_CURRENT_SOURCE_DIR}/src/models/*.cc)
@@ -99,16 +99,16 @@ add_custom_command(OUTPUT ${MODEL_SRCS}
     DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/models/model.json)
 ```
 
-**模式 B（authforge / pay-plugin 生产模式）：脚本手动生成 + OBJECT library 隔离**。生成物单独成目标——不背第一方 WERROR 门槛、不计入覆盖率；警告按文件级压制而非降整个目标的警告级（authforge 用 `set_source_files_properties(... COMPILE_OPTIONS "/wd4100")`）：
+**Pattern B (authforge / pay-plugin production mode): script-based manual generation + OBJECT library isolation**. Generated artifacts become their own target — they carry no first-party WERROR gate and stay out of coverage; warnings are suppressed per file instead of lowering the whole target's warning level (authforge uses `set_source_files_properties(... COMPILE_OPTIONS "/wd4100")`):
 
 ```cmake
 add_library(xxx_models OBJECT src/models/A.cc src/models/B.cc)
 target_include_directories(xxx_models PRIVATE src/models include)
 target_link_libraries(xxx_models PRIVATE Drogon::Drogon)
-target_sources(xxx PRIVATE $<TARGET_OBJECTS:xxx_models>)   # 对象并入第一方库
+target_sources(xxx PRIVATE $<TARGET_OBJECTS:xxx_models>)   # objects merged into the first-party library
 ```
 
-**orm_compat.h codecvt shim（MSVC ≥ 19.43 / C++20 必需）**：drogon 内部依赖已弃用的 `std::codecvt_utf8_utf16` 做 UTF-8 校验，C++20 与新版 MSVC 下生成代码编译告警甚至失败。pay-plugin 方案：`orm_compat.h` 在 `__cplusplus >= 202002L && !defined(_MSC_VER)` 时于 `std` 内提供 `codecvt_utf8_utf16` 最小实现；MSVC 侧靠 `_SILENCE_CXX17_CODECVT_HEADER_DEPRECATION_WARNING` 压弃用告警。用 force-include 注入每个编译生成代码的翻译单元——**include 生成头的第一方目标同样要注入**（生成头传递性暴露 codecvt 面）：
+**orm_compat.h codecvt shim (required for MSVC ≥ 19.43 / C++20)**: drogon internally relies on the deprecated `std::codecvt_utf8_utf16` for UTF-8 validation, and under C++20 with newer MSVC generated code raises compile warnings or even failures. The pay-plugin solution: `orm_compat.h` provides a minimal `codecvt_utf8_utf16` implementation inside `std` when `__cplusplus >= 202002L && !defined(_MSC_VER)`; on the MSVC side, `_SILENCE_CXX17_CODECVT_HEADER_DEPRECATION_WARNING` suppresses the deprecation warning. Force-include it into every translation unit that compiles generated code — **first-party targets that include generated headers need the same injection** (generated headers transitively expose the codecvt surface):
 
 ```cmake
 if(MSVC)
@@ -119,34 +119,34 @@ else()
     target_compile_options(xxx_models PRIVATE -include orm_compat.h)
     target_compile_definitions(xxx_models PRIVATE _SILENCE_CXX17_CODECVT_HEADER_DEPRECATION_WARNING)
 endif()
-# 对第一方目标（其源文件 include 生成头）重复同样一段 /FI / -include
+# repeat the same /FI / -include block for the first-party target (its sources include generated headers)
 ```
 
-## 禁止模式清单
+## Forbidden Patterns
 
-| 反例 | 说明 |
+| Counter-example | Explanation |
 |------|------|
-| 手写模型类替代生成 | 类型映射分支繁多（numeric→string、unsigned→u 前缀、timestamp→Date），手写必错；且没有 friend Mapper 声明，Mapper<T> 无法访问私有成员 |
-| 直接编辑生成 .h/.cc | 文件头明示 DO NOT EDIT；重生成直接覆盖，手改必丢（authforge CMake 注释原话 "regeneration would lose any hand-edit"）；定制一律走包装/Repository 层 |
-| 把生成目录纳入手工测试覆盖或 WERROR 门槛 | pay-plugin：模型 OBJECT 库不挂 WERROR、不计 gcov；authforge：按源文件压警告，绝不为此降低整个目标的警告级 |
-| 忘记把模型 .cc 加进 CMake | `Cols::_xxx` 等静态常量与 Mapper<T> 显式实例化都定义在生成 .cc 里，漏编即 undefined reference |
-| restful 自定义子类不设 `generate_base_only` | 重生成时会覆盖 `*Base.h/.cc`，并对已存在的自定义子类触发覆盖确认（create_model.cc:1552-1575），脚本化时易误删自定义代码 |
+| Hand-writing model classes instead of generating | Too many type-mapping branches (numeric→string, unsigned→u prefix, timestamp→Date); hand-writing is guaranteed to err; and without the friend Mapper declaration, Mapper<T> cannot access private members |
+| Directly editing generated .h/.cc | The file header explicitly says DO NOT EDIT; regeneration overwrites outright and hand edits are lost (authforge CMake comment, verbatim: "regeneration would lose any hand-edit"); customization always goes through wrapper/Repository layers |
+| Putting the generated directory under manual test coverage or a WERROR gate | pay-plugin: the model OBJECT library carries no WERROR gate and no gcov; authforge: suppress warnings per source file, never lower the whole target's warning level for this |
+| Forgetting to add the model .cc files to CMake | Static constants like `Cols::_xxx` and the Mapper<T> explicit instantiations are all defined in the generated .cc; omitting them means undefined references |
+| Custom restful subclasses without `generate_base_only` | Regeneration overwrites `*Base.h/.cc` and triggers overwrite confirmations for existing custom subclasses (create_model.cc:1552-1575); scripted runs can easily delete custom code by mistake |
 
-## Mapper<T> 最小示例（回调式）
+## Mapper<T> Minimal Example (callback-style)
 
 ```cpp
 #include <drogon/orm/Mapper.h>
 using namespace drogon::orm;
 using PayOrder = drogon_model::pay_test::PayOrder;
 
-Mapper<PayOrder> mapper(app().getDbClient());            // 构造见 Mapper.h:124
-mapper.insert(order,                                     // 插入（Mapper.h:562，回填自增主键）
+Mapper<PayOrder> mapper(app().getDbClient());            // construction: Mapper.h:124
+mapper.insert(order,                                     // insert (Mapper.h:562, writes back the auto-increment primary key)
     [](PayOrder r) { LOG_INFO << "id=" << *r.getId(); },
     [](const DrogonDbException &e) { LOG_ERROR << e.base().what(); });
 mapper.findOne(Criteria(PayOrder::Cols::_order_no,
-                        CompareOperator::EQ, orderNo),   // 查询（Mapper.h:501）
-    [](PayOrder r) { /* 恰好命中一行 */ },
+                        CompareOperator::EQ, orderNo),   // query (Mapper.h:501)
+    [](PayOrder r) { /* exactly one row hit */ },
     [](const DrogonDbException &e) { LOG_ERROR << e.base().what(); });
 ```
 
-回调类型：`SingleRowCallback = std::function<void(T)>`（Mapper.h:254）；`ExceptionCallback = std::function<void(const DrogonDbException &)>`（DbClient.h:41）。行数不为一时 `findOne` 走异常回调（UnexpectedRows）。
+Callback types: `SingleRowCallback = std::function<void(T)>` (Mapper.h:254); `ExceptionCallback = std::function<void(const DrogonDbException &)>` (DbClient.h:41). When the row count is not exactly one, `findOne` goes to the exception callback (UnexpectedRows).

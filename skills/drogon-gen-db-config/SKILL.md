@@ -1,39 +1,39 @@
 ---
 name: drogon-gen-db-config
-description: 需要配置 drogon 数据库连接（db_clients）时，生成 PostgreSQL / MySQL / SQLite3 的 config.json 片段，含键名与 SQL 注入防护纪律。
+description: Use when you need to configure drogon database connections (db_clients); generates PostgreSQL / MySQL / SQLite3 config.json fragments with key-name and SQL-injection discipline.
 license: MIT
 ---
 
 # drogon-gen-db-config
 
-生成 drogon 项目的数据库配置（`config.json` 片段）。
+Generates database configuration (`config.json` fragments) for drogon projects.
 
-## 使用场景
+## When to Use
 
-当需要配置数据库连接时，使用此技能快速生成符合 drogon 约定的数据库配置。
+Use this skill to quickly generate drogon-convention-compliant database configuration when you need to configure database connections.
 
-## 输入参数
+## Input Parameters
 
-- `db_type`: 数据库类型（`postgresql`、`mysql`、`sqlite3`）
-- `name`: 客户端名称（默认 `default`）
-- `host`: 主机地址（PostgreSQL/MySQL）
-- `port`: 端口（PostgreSQL/MySQL）
-- `dbname`: 数据库名（PostgreSQL/MySQL）
-- `filename`: 文件路径（SQLite）
-- `user`: 用户名（PostgreSQL/MySQL）
-- `passwd`: 密码（PostgreSQL/MySQL）
-- `connection_number`: 连接数（**默认 1**，不是 10——想要 N 条连接必须显式写出来）
+- `db_type`: database type (`postgresql`, `mysql`, `sqlite3`)
+- `name`: client name (default `default`)
+- `host`: host address (PostgreSQL/MySQL)
+- `port`: port (PostgreSQL/MySQL)
+- `dbname`: database name (PostgreSQL/MySQL)
+- `filename`: file path (SQLite)
+- `user`: username (PostgreSQL/MySQL)
+- `passwd`: password (PostgreSQL/MySQL)
+- `connection_number`: connection count (**default 1**, not 10 — for N connections you must write it explicitly)
 
-## 输出
+## Output
 
-生成 `config.json` 片段，包含正确的 `db_clients` 配置。
+Generates a `config.json` fragment containing a correct `db_clients` configuration.
 
-## 示例
+## Example
 
 ```
 /drogon-gen-db-config db_type=postgresql host=localhost port=5432 dbname=mydb user=postgres
 ```
 
-生成 PostgreSQL 配置片段。
-## 参考文件
-详细实现指南见 `references/code-guide.md`（含参数验证、代码模板、禁止模式清单）。生成代码前先读取该文件。
+Generates a PostgreSQL configuration fragment.
+## Reference Files
+See `references/code-guide.md` for the detailed implementation guide (parameter validation, code templates, forbidden patterns). Read it before generating code.

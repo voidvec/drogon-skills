@@ -1,37 +1,37 @@
 ---
 name: drogon-setup-config
-description: 需要编写或修改 drogon 项目的 config.json / config.yaml（监听地址、HTTPS/SSL、静态文件、会话、日志、custom_config）时生成完整配置。
+description: Use when writing or modifying a drogon project's config.json / config.yaml (listen address, HTTPS/SSL, static files, session, logging, custom_config); generates a complete configuration.
 license: MIT
 ---
 
 # drogon-setup-config
 
-生成 drogon 项目的配置文件（`config.json` 或 `config.yaml`）。
+Generate the configuration file (`config.json` or `config.yaml`) for a drogon project.
 
-## 使用场景
+## When to use
 
-当创建一个新的 drogon 项目或需要更新配置文件时，使用此技能快速生成符合 drogon 约定的配置文件。
+When creating a new drogon project or updating its configuration file, use this skill to quickly generate a config file that follows drogon conventions.
 
-## 输入参数
+## Input parameters
 
-- `format`: 配置文件格式（`json`/`yaml`，默认 `json`）
-- `listen_address`: 监听地址（如 `0.0.0.0`，默认 `127.0.0.1`）
-- `listen_port`: 监听端口（如 `8080`）
-- `enable_https`: 是否启用 SSL（`true`/`false`，默认 `false`）
-- `enable_session`: 是否启用会话（`true`/`false`，本技能默认 `true`；drogon 自身默认 `false`，必须显式写出）
-- `number_of_threads`: 事件循环线程数（`0` = CPU 硬件并发数）
-- `log_level`: 日志级别（只认 `TRACE`/`DEBUG`/`INFO`/`WARN`；本技能默认 `INFO`，**drogon 自身默认 `DEBUG`**，`ConfigLoader.cc:168`。`ERROR`/`FATAL` 不是合法取值，写了不报错、只是被静默忽略）
+- `format`: config file format (`json`/`yaml`, default `json`)
+- `listen_address`: listen address (e.g. `0.0.0.0`, default `127.0.0.1`)
+- `listen_port`: listen port (e.g. `8080`)
+- `enable_https`: whether to enable SSL (`true`/`false`, default `false`)
+- `enable_session`: whether to enable session (`true`/`false`; this skill defaults to `true`; drogon's own default is `false`, so the key must be written explicitly)
+- `number_of_threads`: event loop thread count (`0` = CPU hardware concurrency)
+- `log_level`: log level (only `TRACE`/`DEBUG`/`INFO`/`WARN` are accepted; this skill defaults to `INFO`, while **drogon's own default `DEBUG`** is the framework behavior, `ConfigLoader.cc:168`. `ERROR`/`FATAL` are not valid values: they are written without any error and just silently ignored)
 
-## 输出
+## Output
 
-生成 `config.json` 或 `config.yaml` 文件。
+Generates a `config.json` or `config.yaml` file.
 
-## 示例
+## Example
 
 ```
 /drogon-setup-config listen_port=8080 enable_session=true log_level=DEBUG
 ```
 
-生成 `config.json`，包含监听地址、端口、会话、日志等配置。
-## 参考文件
-详细实现指南见 `references/code-guide.md`（含参数验证、代码模板、禁止模式清单）。生成代码前先读取该文件。
+Generates `config.json` containing listen address, port, session, logging and other settings.
+## Reference
+See `references/code-guide.md` for the detailed implementation guide (parameter validation, code templates, forbidden patterns list). Read it before generating code.

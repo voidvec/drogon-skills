@@ -1,37 +1,37 @@
 ---
 name: drogon-gen-csp-view
-description: 需要编写 drogon CSP 视图（.csp：布局、C++ 逻辑嵌入、HttpViewData 填充）及渲染控制器时生成模板代码。
+description: Use when writing drogon CSP views (.csp: layout, embedded C++ logic, HttpViewData population) and the controller code that renders them; generates template code.
 license: MIT
 ---
 
 # drogon-gen-csp-view
 
-生成 drogon CSP 视图模板（`.csp` 文件）及对应的控制器渲染代码。
+Generate drogon CSP view templates (`.csp` files) and the matching controller rendering code.
 
-## 使用场景
+## When to use
 
-当需要 HTML 页面渲染时，使用此技能快速生成符合 drogon CSP 约定的视图模板。
+When an HTML page needs to be rendered, use this skill to quickly generate view templates that follow drogon CSP conventions.
 
-## 输入参数
+## Input parameters
 
 - `view_name`: View name (e.g. `UserList`)
 - `layout`: Parent layout name (optional, e.g. `main`)
 - `has_cpp_logic`: Whether C++ logic is needed (`true`/`false`, default `false`)
 - `variables`: Template variable list (e.g. `name:string, age:int`)
 
-## 输出
+## Output
 
-1. `.csp` 模板文件（使用正确的 `@@`、`$$`、`[[ ]]`、`<%c++ %>` 语法）
-2. 控制器中渲染视图的代码片段
-3. HttpViewData 填充代码
+1. The `.csp` template file (using the correct `@@`, `$$`, `[[ ]]`, `<%c++ %>` syntax)
+2. The controller code snippet that renders the view
+3. HttpViewData population code
 
-## 示例
+## Example
 
 ```
 /drogon-gen-csp-view view_name=UserList layout=main variables=title:string,users:vector
 ```
 
-生成一个基于 main 布局的用户列表视图模板。
+Generates a user list view template based on the main layout.
 
-## 参考文件
-详细实现指南见 `references/code-guide.md`（含参数验证、代码模板、禁止模式清单）。生成代码前先读取该文件。
+## Reference
+See `references/code-guide.md` for the detailed implementation guide (parameter validation, code templates, forbidden patterns list). Read it before generating code.

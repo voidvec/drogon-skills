@@ -1,36 +1,36 @@
 ---
 name: drogon-gen-file-upload
-description: 需要处理文件上传（multipart 解析、类型与大小校验、落盘、路径穿越防护）时生成 drogon handler。
+description: Use when handling file uploads (multipart parsing, type and size validation, persisting to disk, path traversal protection) to generate drogon handler code.
 license: MIT
 ---
 
 # drogon-gen-file-upload
 
-生成基于 `MultiPartParser` 的文件上传 handler 代码。
+Generates file upload handler code based on `MultiPartParser`.
 
-## 使用场景
+## When to use
 
-当需要接收 multipart/form-data 文件上传时，使用此技能生成符合 N 组纪律的代码（解析返回值、路径前缀语义、大小校验、路径穿越防护）。
+When you need to receive multipart/form-data file uploads, use this skill to generate code that follows the N-group discipline (parse return value, path prefix semantics, size validation, path traversal protection).
 
-## 输入参数
+## Input parameters
 
-- `route`: 上传路由（如 `/upload`）
-- `max_files`: 允许的文件数（默认 `1`）
-- `save_dir`: 落盘目录（可选；默认走 `getUploadPath()`）
-- `max_body_size`: 请求体上限字符串（如 `"20M"`，可选）
+- `route`: upload route (e.g. `/upload`)
+- `max_files`: allowed file count (default `1`)
+- `save_dir`: directory to persist to disk (optional; defaults to `getUploadPath()`)
+- `max_body_size`: request body cap string (e.g. `"20M"`, optional)
 
-## 输出
+## Output
 
-1. `MultiPartParser` 解析 handler（正确判断返回值 0=成功）
-2. 文件数量/大小校验
-3. 落盘调用（`save()` 或服务端重命名 `saveAs`）
-4. 启动链 `setClientMaxBodySize` + `setUploadPath` 提示
+1. `MultiPartParser` parsing handler (correctly checks return value 0 = success)
+2. File count/size validation
+3. Persist-to-disk call (`save()` or server-side rename via `saveAs`)
+4. Startup chain `setClientMaxBodySize` + `setUploadPath` reminder
 
-## 示例
+## Example
 
 ```
 /drogon-gen-file-upload route=/upload max_files=1 max_body_size=20M
 ```
 
-## 参考文件
-详细实现指南见 `references/code-guide.md`（含参数验证、代码模板、禁止模式清单）。生成代码前先读取该文件。
+## Reference files
+See `references/code-guide.md` for the detailed implementation guide (input validation, code templates, Forbidden Patterns). Read it before generating code.

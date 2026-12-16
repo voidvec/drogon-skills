@@ -4,83 +4,83 @@
 
 Extract from user input:
 - `plugin_name`: Plugin class name (required)
-- `purpose`: 用途描述（required）
-- `config_keys`: 配置项列表（格式 `key1:type1,key2:type2`，从 `config.json` 的 `plugins[].config` 读取）
+- `purpose`: description of the purpose (required)
+- `config_keys`: list of configuration keys (format `key1:type1,key2:type2`, read from `plugins[].config` in `config.json`)
 
-## Plugin 规范
+## Plugin conventions
 
-Plugin 是 drogon 的**系统级扩展**机制，由框架托管，整个应用生命周期内单实例：
+A Plugin is drogon's **system-level extension** mechanism, hosted by the framework, a single instance for the whole application lifecycle:
 
 ```cpp
 class ${plugin_name} : public drogon::Plugin<${plugin_name}> {
   public:
     void initAndStart(const Json::Value &config) override {
-        // 第三方库初始化、连接池创建等
-        // config 来自 config.json 的 plugins[].config
+        // third-party library initialization, connection pool creation, etc.
+        // config comes from plugins[].config in config.json
     }
     void shutdown() override {
-        // 资源清理、连接关闭
+        // resource cleanup, closing connections
     }
 };
 ```
 
-### 关键纪律
+### Key disciplines
 
-- **框架托管单实例**：每类型由 `DrClassMap` + `PluginsManager` 管理，整个应用单实例。
-- **配置声明**：在 `config.json` 的 `plugins` 数组中声明：
+- **Framework-hosted single instance**: each type is managed by `DrClassMap` + `PluginsManager`, a single instance per application.
+- **Config declaration**: declare it in the `plugins` array of `config.json`:
   ```json
   {
     "plugins": [
       {
         "name": "${plugin_name}",
-        "config": { /* 传给 initAndStart 的 Json::Value */ }
+        "config": { /* the Json::Value passed to initAndStart */ }
       }
     ]
   }
   ```
-- **初始化时机**：`initAndStart()` 不是在 `app().run()` 之前调的，而是在 **`app().run()` 内部**、事件循环尚未启动之前被**同步**调用（`HttpAppFrameworkImpl::run()`：`pluginsManagerPtr_->initializeAllPlugins(...)` 在 `HttpAppFrameworkImpl.cc:663`，它内部经 `PluginsManager.cc:85` → `PluginBase::initialize()`（`plugins/Plugin.h:40-63`，第 49 行同步调 `initAndStart(config_)`）；`ioLoopThreadPool_->start()` 在 `:688`，`getLoop()->loop()` 在 `:689`）。两个后果：①在 `initAndStart` 里 `getLoop()->queueInLoop(...)` / `runAfter(...)` 只是入队，要等 `loop()` 起来才执行；②`app().run()` 之前插件根本还不存在，**禁止**在 `main()` 里 `run()` 之前手动初始化插件。同时**禁止**在 `initAndStart` 中做阻塞操作（会拖住框架启动）；耗时初始化走 `std::async` 或独立线程。
-- **获取实例**：业务代码用 `app().getPlugin<${plugin_name}>()` 获取单例。**禁止**手动 `new` Plugin。
-- 证据：`plugins/Plugin.h:67-71`
+- **Initialization timing**: `initAndStart()` is not called before `app().run()`; it is called **synchronously inside `app().run()`**, before the event loops have started (`HttpAppFrameworkImpl::run()`: `pluginsManagerPtr_->initializeAllPlugins(...)` at `HttpAppFrameworkImpl.cc:663`, which internally goes through `PluginsManager.cc:85` → `PluginBase::initialize()` (`plugins/Plugin.h:40-63`, line 49 calls `initAndStart(config_)` synchronously); `ioLoopThreadPool_->start()` is at `:688`, `getLoop()->loop()` at `:689`). Two consequences: (1) inside `initAndStart`, `getLoop()->queueInLoop(...)` / `runAfter(...)` only enqueue and execute once `loop()` is running; (2) before `app().run()` the plugin does not exist at all — **never** manually initialize a plugin in `main()` before `run()`. Also **never** do blocking work inside `initAndStart` (it stalls framework startup); put slow initialization on `std::async` or a separate thread.
+- **Obtaining the instance**: business code uses `app().getPlugin<${plugin_name}>()` to get the singleton. **Never** manually `new` a Plugin.
+- Evidence: `plugins/Plugin.h:67-71`
 
-### 完整生命周期（v1.9.13 源码核对）
+### Full lifecycle (verified against v1.9.13 source)
 
-时序链条（`HttpAppFrameworkImpl.cc:608-693` `run()` + `PluginsManager.cc`）：
+Timing chain (`HttpAppFrameworkImpl.cc:608-693` `run()` + `PluginsManager.cc`):
 
-1. **构造**：`run()` 内 `initializeAllPlugins`（`HttpAppFrameworkImpl.cc:663-675`）先按配置数组逐个 `createPlugin(name)`——经 `DrClassMap::newSharedObject` 反射构造（`PluginsManager.cc:90-100`），全部构造完再进入下一步。
-2. **依赖解析**：每个插件 `setConfig(config)` 后处理 `dependencies` 数组，`addDependency` 建立依赖边（`PluginsManager.cc:56-75`）；**依赖的插件未在配置中声明会 `LOG_FATAL` + `abort`**（`PluginsManager.cc:70-72`）。
-3. **initialize（深度优先）**：按声明顺序调 `plugin->initialize()`（`PluginsManager.cc:82-87`）；`initialize()` 先递归初始化依赖再调 `initAndStart(config_)`，循环依赖直接 `LOG_FATAL` + `abort`（`Plugin.h:40-63`）。
-4. **run 阶段可用资源**：`initAndStart` 执行时，DB/Redis 客户端已经建好——`run()` 里 `createDbClients`/`createRedisClients`（`HttpAppFrameworkImpl.cc:631-632`）在 `initializeAllPlugins`（`:663`）**之前**；因此在 `initAndStart` 内 `app().getDbClient()` 可用（pay-plugin 落地经验）。但普通业务代码在 `run()` 之前**不可**取客户端。
-5. **BeginningAdvice 阶段**：所有插件初始化完成后，路由 init，随后 `getLoop()->queueInLoop` 依次执行全部 BeginningAdvice，最后 `startListening()`（`HttpAppFrameworkImpl.cc:676-686`）——见下文「初始化时序」。
-6. **shutdown()**：应用退出时 `app().quit()` 在主循环内按初始化**逆序**销毁各组件（`HttpAppFrameworkImpl.cc:1034-1056`）：`stopListening` → 路由 reset → **`pluginsManagerPtr_.reset()`（触发 `~PluginsManager` 按初始化逆序逐个调 `shutdown()`，`PluginsManager.cc:20-29`）** → Redis/DB manager reset → loop quit。两个推论：
-   - `shutdown()` 里**仍可安全使用** DB/Redis 客户端做最后清理（它们的销毁在插件之后）；
-   - `shutdown()` 在**主事件循环线程**执行，同样禁止阻塞。
+1. **Construction**: inside `run()`, `initializeAllPlugins` (`HttpAppFrameworkImpl.cc:663-675`) first calls `createPlugin(name)` for each entry of the config array — reflective construction via `DrClassMap::newSharedObject` (`PluginsManager.cc:90-100`) — and only proceeds once all are constructed.
+2. **Dependency resolution**: after `setConfig(config)`, each plugin processes its `dependencies` array; `addDependency` creates the dependency edges (`PluginsManager.cc:56-75`). **A dependency not declared in the config triggers `LOG_FATAL` + `abort`** (`PluginsManager.cc:70-72`).
+3. **initialize (depth-first)**: `plugin->initialize()` is called in declaration order (`PluginsManager.cc:82-87`); `initialize()` recursively initializes dependencies first, then calls `initAndStart(config_)`; a circular dependency goes straight to `LOG_FATAL` + `abort` (`Plugin.h:40-63`).
+4. **Resources available at the run stage**: when `initAndStart` executes, the DB/Redis clients already exist — `createDbClients`/`createRedisClients` in `run()` (`HttpAppFrameworkImpl.cc:631-632`) run **before** `initializeAllPlugins` (`:663`); therefore `app().getDbClient()` is usable inside `initAndStart` (pay-plugin field experience). But ordinary business code must **not** fetch clients before `run()`.
+5. **BeginningAdvice stage**: after all plugins are initialized, routing init runs, then `getLoop()->queueInLoop` executes all BeginningAdvices in sequence, and finally `startListening()` (`HttpAppFrameworkImpl.cc:676-686`) — see "Initialization ordering" below.
+6. **shutdown()**: on application exit, `app().quit()` destroys the components inside the main loop in **reverse** initialization order (`HttpAppFrameworkImpl.cc:1034-1056`): `stopListening` → routing reset → **`pluginsManagerPtr_.reset()` (triggers `~PluginsManager`, which calls `shutdown()` on each plugin in reverse initialization order, `PluginsManager.cc:20-29`)** → Redis/DB manager reset → loop quit. Two corollaries:
+   - inside `shutdown()` the DB/Redis clients are **still safe to use** for final cleanup (they are destroyed after the plugins);
+   - `shutdown()` runs on the **main event loop thread**; blocking is forbidden there too.
 
-### initAndStart 读取配置的正确姿势（pay-plugin 模式）
+### The right way for initAndStart to read config (pay-plugin pattern)
 
 ```cpp
 void ${plugin_name}::initAndStart(const Json::Value &config)
 {
-    // 1. 标量：get(key, 默认值) 一律带 fallback
+    // 1. Scalars: get(key, default) always carries a fallback
     const std::string dbClientName = config.get("db_client", "default").asString();
     basePath_ = config.get("base_path", "/api/pay").asString();
 
-    // 2. 子对象：先 isObject() 再用
+    // 2. Sub-objects: check isObject() before using
     const Json::Value &reconcileCfg = config["reconcile"];
     if (reconcileCfg.isObject())
     {
         interval = reconcileCfg.get("interval_seconds", 0).asInt();
     }
 
-    // 3. 数值可选键：isMember + 类型断言双守卫
+    // 3. Optional numeric keys: dual guard of isMember + type assertion
     if (config.isMember("idempotency_ttl_seconds")
         && config["idempotency_ttl_seconds"].isInt64())
     {
         ttl = config["idempotency_ttl_seconds"].asInt64();
     }
 
-    // 4. 可选基础设施：先判配置键存在再 getXxxClient —— 对未配置的名字调
-    //    getRedisClient 会用 operator[] 往 manager map 插入空项，退出析构时
-    //    解引用崩溃（pay-plugin 实测坑）
+    // 4. Optional infrastructure: verify the config key exists before calling getXxxClient — calling
+    //    getRedisClient on an unconfigured name uses operator[] to insert an empty entry into
+    //    the manager map and crashes on dereference at exit teardown (pay-plugin field pitfall)
     if (config.isMember("redis_client"))
     {
         redisClient_ = drogon::app().getRedisClient(config["redis_client"].asString());
@@ -88,31 +88,31 @@ void ${plugin_name}::initAndStart(const Json::Value &config)
 }
 ```
 
-**禁止**：
-- 裸 `config["key"].asString()`（键缺失时 jsoncpp 返回默认构造值，静默错误）。
-- 对可选客户端**无条件**调 `getRedisClient`/`getDbClient`（见上 4）。
-- 静默忽略过时配置键——检测到旧 schema 时给出可操作的迁移报错并 `throw std::runtime_error` 拒绝启动（pay-plugin 的 legacy key 模式）。
+**Forbidden**:
+- Bare `config["key"].asString()` (jsoncpp returns a default-constructed value when the key is missing — a silent error).
+- Calling `getRedisClient`/`getDbClient` **unconditionally** for optional clients (see item 4 above).
+- Silently ignoring outdated config keys — when an old schema is detected, emit an actionable migration error and `throw std::runtime_error` to refuse startup (pay-plugin's legacy key pattern).
 
-## 三者职责边界（Plugin / Filter / Middleware）
+## Role boundaries of the three (Plugin / Filter / Middleware)
 
-三者不得混用——职责不同，注册方式不同，生命周期不同：
+The three must not be mixed — different roles, different registration, different lifecycles:
 
-| 类型 | 用途 | 注册方式 | 生命周期 |
+| Type | Purpose | Registration | Lifecycle |
 |------|------|---------|---------|
-| **Plugin** | 系统级扩展（连接池、第三方 SDK、全局资源） | 配置文件 `plugins` 数组 | 应用级（启动时初始化，关闭时销毁） |
-| **Filter** | 请求拦截（鉴权、限流、输入校验） | `app().registerFilter(...)` | 请求级（每请求链上实例） |
-| **Middleware** | 全局处理链（日志、CORS、性能计时） | `app().registerMiddleware(...)` | 请求级（贯穿所有请求） |
+| **Plugin** | System-level extension (connection pool, third-party SDK, global resources) | `plugins` array in the config file | Application level (initialized at startup, destroyed at shutdown) |
+| **Filter** | Request interception (auth, rate limiting, input validation) | `app().registerFilter(...)` | Request level (chained per request) |
+| **Middleware** | Global processing chain (logging, CORS, performance timing) | `app().registerMiddleware(...)` | Request level (spans all requests) |
 
-**禁止**：
-- Plugin 处理请求（用 Filter / Middleware）
-- Filter 做全局逻辑（用 Middleware / Plugin）
-- Middleware 初始化资源（用 Plugin）
+**Forbidden**:
+- A Plugin handling requests (use Filter / Middleware)
+- A Filter doing global logic (use Middleware / Plugin)
+- A Middleware initializing resources (use Plugin)
 
-生成 Filter 用 `drogon-gen-filter`，生成 Middleware 用 `drogon-gen-middleware`。
+To generate a Filter use `drogon-gen-filter`; to generate a Middleware use `drogon-gen-middleware`.
 
 ## Code generation
 
-### 类定义 + 头文件
+### Class definition + header file
 
 ```cpp
 // plugins/${plugin_name}.h
@@ -125,12 +125,12 @@ class ${plugin_name} : public drogon::Plugin<${plugin_name}> {
     void initAndStart(const Json::Value &config) override;
     void shutdown() override;
 
-    // 业务接口（供其他模块通过 getPlugin<...>() 调用）
-    // 按 purpose 暴露相应方法
+    // Business interface (for other modules to call via getPlugin<...>())
+    // expose the appropriate methods according to purpose
 };
 ```
 
-### initAndStart / shutdown 实现
+### initAndStart / shutdown implementation
 
 ```cpp
 // plugins/${plugin_name}.cc
@@ -138,17 +138,17 @@ class ${plugin_name} : public drogon::Plugin<${plugin_name}> {
 
 void ${plugin_name}::initAndStart(const Json::Value &config) {
     int maxConn = config.get("max_connections", 10).asInt();
-    // 初始化（耗时操作用 std::async，勿阻塞）
+    // Initialization (use std::async for slow work, do not block)
     LOG_INFO << "${plugin_name} started, max_connections=" << maxConn;
 }
 
 void ${plugin_name}::shutdown() {
-    // 清理资源
+    // clean up resources
     LOG_INFO << "${plugin_name} shut down";
 }
 ```
 
-### 配置片段
+### Config snippet
 
 ```json
 {
@@ -156,64 +156,64 @@ void ${plugin_name}::shutdown() {
     {
       "name": "${plugin_name}",
       "config": {
-        // 按 config_keys 展开
+        // expand according to config_keys
       }
     }
   ]
 }
 ```
 
-## 专属 EventLoopThread worker 模式（pay-plugin 实测）
+## Dedicated EventLoopThread worker pattern (field-tested with pay-plugin)
 
-**为何**：插件里的长任务/周期任务（对账扫描、证书刷新、批量推送）**禁止**跑在 app 的 IO 事件循环上——IO loop 被占用即所有请求被卡住。`std::async`/裸 `std::thread` 又没有事件循环语义（定时器、串行化队列）。解法是插件自持一个 `trantor::EventLoopThread`（pay-plugin 落地经验）：
+**Why**: long-running/periodic tasks inside a plugin (reconciliation scans, certificate refresh, bulk push) must **never** run on the app's IO event loop — while the IO loop is occupied, every request stalls. `std::async`/bare `std::thread` also lack event-loop semantics (timers, serialized queue). The solution is for the plugin to own a `trantor::EventLoopThread` (pay-plugin field experience):
 
 ```cpp
 // ${plugin_name}.h
 #include <trantor/net/EventLoopThread.h>
 std::unique_ptr<trantor::EventLoopThread> workerLoopThread_;
-trantor::TimerId certRefreshTimerId_{0};   // 记住定时器 id，shutdown 时失效
+trantor::TimerId certRefreshTimerId_{0};   // remember the timer id, invalidate it at shutdown
 
-// initAndStart 内：
+// inside initAndStart:
 workerLoopThread_ = std::make_unique<trantor::EventLoopThread>("${plugin_name}Worker");
 workerLoopThread_->run();
 auto *workerLoop = workerLoopThread_->getLoop();
 
-// 周期任务挂 worker 的循环上（不是 app().getLoop()）
+// hang periodic tasks on the worker's loop (not app().getLoop())
 startReconcileTimer(workerLoop);
 
-// 一次性启动钩子也投递到 worker，不占 app 主循环
-workerLoop->runInLoop([this]() { /* 预热/自注册 */ });
+// post one-shot startup hooks to the worker too, keeping the app's main loop free
+workerLoop->runInLoop([this]() { /* warm-up / self-registration */ });
 ```
 
-worker 上的任务天然在**该线程内串行**（runInLoop 队列语义），插件成员无锁访问仅限"只在 worker 线程碰"的数据；跨线程共享仍需回调/原子量。
+Tasks on the worker are naturally **serialized within that thread** (runInLoop queue semantics); lock-free access to plugin members is limited to data "touched only on the worker thread"; cross-thread sharing still needs callbacks/atomics.
 
-## shutdown() 优雅排水模式（骨架）
+## shutdown() graceful drain pattern (skeleton)
 
-目标：停定时器 → 停接入 → 排空 worker 上 in-flight 任务 → 再拆线程（pay-plugin 实测）：
+Goal: stop timers → stop intake → drain in-flight tasks on the worker → then tear down the thread (field-tested with pay-plugin):
 
 ```cpp
 void ${plugin_name}::shutdown()
 {
-    // 1. 先让业务停止产生新工作（停对账/调度定时器）
+    // 1. First stop the business from producing new work (stop reconciliation/scheduling timers)
     stopTimers();
 
     if (workerLoopThread_)
     {
         auto *workerLoop = workerLoopThread_->getLoop();
-        // 2. 失效周期定时器（在属主循环上调 invalidateTimer）
+        // 2. Invalidate the periodic timer (call invalidateTimer on its owning loop)
         if (certRefreshTimerId_)
         {
             workerLoop->invalidateTimer(certRefreshTimerId_);
             certRefreshTimerId_ = 0;
         }
-        // 3. 停外部接入（渠道/SDK 的 stopAll）
+        // 3. Stop external intake (channel/SDK stopAll)
         stopChannels();
-        // 4. 排水哨兵：向队尾投一个 set_value 任务，future 满足即说明
-        //    它之前的所有 in-flight 任务都已执行完
+        // 4. Drain sentinel: enqueue a set_value task at the tail of the queue; once the future
+        //    is satisfied, all in-flight tasks queued before it have finished executing
         std::promise<void> drained;
         workerLoop->runInLoop([&drained]() { drained.set_value(); });
-        drained.get_future().wait();     // wait() 而非 get()：不吞不抛异常
-        // 5. 线程收尾（EventLoopThread 析构 join）
+        drained.get_future().wait();     // wait() rather than get(): swallows nothing, throws nothing
+        // 5. Thread teardown (EventLoopThread destructor joins)
         workerLoopThread_.reset();
     }
     else
@@ -223,22 +223,22 @@ void ${plugin_name}::shutdown()
 }
 ```
 
-纪律：
-- `invalidateTimer` **必须**在该定时器所属的循环上调（worker 上的定时器在 workerLoop 上失效）。
-- 排水用 `std::promise` + `runInLoop` 哨兵（pay-plugin 落地经验）；**禁止**用 `sleep`/自旋计数猜任务何时跑完。
-- `shutdown()` 在主循环线程执行（`HttpAppFrameworkImpl.cc:1034-1056`），排水 `wait()` 的时间必须有限（worker 任务都应是短任务），否则交换卡死。
+Disciplines:
+- `invalidateTimer` **must** be called on the loop that owns the timer (a timer on the worker is invalidated on the workerLoop).
+- Drain with a `std::promise` + `runInLoop` sentinel (pay-plugin field experience); **never** guess when tasks finish with `sleep`/spin counting.
+- `shutdown()` runs on the main loop thread (`HttpAppFrameworkImpl.cc:1034-1056`); the drain `wait()` must take bounded time (worker tasks should all be short), otherwise the teardown hangs.
 
-## 静态库 DrObject 自动注册丢失（ensureLinked 对策）
+## Loss of DrObject auto-registration in static libraries (the ensureLinked remedy)
 
-Plugin 依赖 `DrObject` 静态初始化自注册（`DrClassMap`）。当插件代码被编译进**静态库**、且宿主没有直接引用其中符号时，链接器会裁剪该 object file——症状是 `app().getPlugin<T>()` 返回空指针、配置里声明了插件却 `createPlugin` 找不到类（pay-plugin 落地经验）。
+A Plugin relies on `DrObject` static-initialization self-registration (`DrClassMap`). When plugin code is compiled into a **static library** and the host does not directly reference its symbols, the linker discards that object file — symptoms: `app().getPlugin<T>()` returns a null pointer, and although the plugin is declared in the config, `createPlugin` cannot find the class (pay-plugin field experience).
 
-对策（pay-plugin 落地经验）：库里放一个外部链接的锚函数，宿主 `main()` 首行调用：
+Remedy (pay-plugin field experience): put an externally linked anchor function in the library and call it on the first line of the host's `main()`:
 
 ```cpp
-// 插件库内（pay-plugin 模式）
+// inside the plugin library (pay-plugin pattern)
 namespace ${namespace}
 {
-// 引用插件类强制链接器保留此 object file（连带 DrObject 注册符号）
+// referencing the plugin class forces the linker to keep this object file (along with the DrObject registration symbols)
 void ensureLinked()
 {
     static ${plugin_name} *volatile anchor = nullptr;
@@ -246,62 +246,62 @@ void ensureLinked()
 }
 }
 
-// 宿主 main.cc
+// host main.cc
 int main()
 {
-    ${namespace}::ensureLinked();   // 静态链接安全网，必须最先调用
+    ${namespace}::ensureLinked();   // static-link safety net, must be called first
     drogon::app().loadConfigFile("config.json");
     drogon::app().run();
 }
 ```
 
-连带规则：
-- 静态库插件里的控制器**禁止**依赖 `ADD_METHOD_TO` 宏静态注册（同样会被裁剪）；用 `app().registerHandler` 程序化注册（pay-plugin 落地经验：`registerHttpHandlers()` 程序化注册）。
-- 生成静态库形态的插件时，**必须**同时生成 `ensureLinked()` 并在文档/main 模板中调用（"可选但推荐"仅当宿主 100% 会引用插件符号）。
+Related rules:
+- Controllers in a static-library plugin must **not** rely on `ADD_METHOD_TO` macro static registration (it gets discarded the same way); register programmatically with `app().registerHandler` (pay-plugin field experience: programmatic registration via `registerHttpHandlers()`).
+- When generating a static-library-form plugin, **always** generate `ensureLinked()` as well and call it in the docs/main template ("optional but recommended" only if the host is 100% guaranteed to reference the plugin's symbols).
 
-## 初始化时序：plugin initialize 与 BeginningAdvice
+## Initialization ordering: plugin initialize vs BeginningAdvice
 
-源码顺序（`HttpAppFrameworkImpl.cc:631-686`）：`createDbClients/createRedisClients` → **所有插件 `initAndStart`** → 路由 init → **BeginningAdvice 依次执行** → `startListening()`。authforge 全项目 15 处 `registerBeginningAdvice`（main.cc 8 处 + 库层 7 处）沉淀出的分工：
+Source order (`HttpAppFrameworkImpl.cc:631-686`): `createDbClients/createRedisClients` → **all plugins' `initAndStart`** → routing init → **BeginningAdvices run in sequence** → `startListening()`. The division of labor distilled from 15 `registerBeginningAdvice` call sites across the authforge project (8 in main.cc + 7 in the library layer):
 
-**放在插件 `initAndStart` 里**（客户端可用、无需完整路由表）：
-- 建 DB/Redis 客户端引用、构造服务对象（pay-plugin 全部在 initAndStart 内完成）
-- 周期任务/worker 启动
-- 配置校验与快速失败
+**Put inside the plugin's `initAndStart`** (clients available, no full route table needed):
+- Build DB/Redis client references, construct service objects (pay-plugin does all of this inside initAndStart)
+- Start periodic tasks / the worker
+- Config validation and fail-fast
 
-**必须等 BeginningAdvice**（此时全部插件已初始化、全部路由已注册）：
-- **getPlugin<T>() 取插件指针并注入**控制器/过滤器的接线——"必须在插件构造之后"（authforge 注释：`wireControllerPluginDependencies`，回调注册顺序在控制器注册之后）
-- **依赖完整路由表的一致性校验**——如 scope/权限注册表 vs `getHandlersInfo()` 比对，`LOG_FATAL` 阻止带病上线（authforge：`ResourceScopeRegistry::runConsistencyCheck`，注释明言"runs inside run() (after registerAllControllers) so getHandlersInfo() is fully populated"）
-- 依赖"监听已开始/主循环已跑"的运行态上报
+**Must wait for BeginningAdvice** (by then all plugins are initialized and all routes registered):
+- **getPlugin<T>() to fetch plugin pointers and wire** them into controllers/filters — "must happen after plugin construction" (authforge comment: `wireControllerPluginDependencies`, registered after controller registration in callback order)
+- **Consistency checks that depend on the full route table** — e.g. comparing the scope/permission registry against `getHandlersInfo()`, with `LOG_FATAL` to block shipping in a broken state (authforge: `ResourceScopeRegistry::runConsistencyCheck`, whose comment states "runs inside run() (after registerAllControllers) so getHandlersInfo() is fully populated")
+- Runtime status reporting that depends on "listening has started / the main loop is running"
 
-补充纪律：
-- BeginningAdvice 按**注册顺序**执行（authforge 注释；`HttpAppFrameworkImpl.cc:675` 遍历 vector），有依赖关系的接线**必须**按依赖序注册。
-- main() 里 `run()` **之前**的代码**禁止**调 `getPlugin`/`getDbClient`（插件与客户端都还没建）。
+Additional disciplines:
+- BeginningAdvices run in **registration order** (authforge comment; the vector is iterated at `HttpAppFrameworkImpl.cc:675`); wiring with dependencies **must** be registered in dependency order.
+- Code in `main()` **before** `run()` must **not** call `getPlugin`/`getDbClient` (neither plugins nor clients exist yet).
 
 ## Key rules
 
-1. Plugin 继承 `drogon::Plugin<T>`，实现 `initAndStart` + `shutdown`。
-2. `initAndStart` 在 `run()` 前同步调用——**禁止**阻塞，耗时用 `std::async`。
-3. 配置经 `config.json` 的 `plugins` 数组声明，`config` 字段传给 `initAndStart`。
-4. 业务侧用 `app().getPlugin<T>()()` 获取单例，**禁止**手动 `new`。
-5. Plugin 不处理请求；请求拦截用 Filter，全局处理链用 Middleware。
-6. 生命周期：`initAndStart` 时 DB/Redis 客户端已可用；`shutdown()` 按初始化逆序在主循环线程执行，DB/Redis 客户端此刻仍在——**禁止**在 shutdown 里先拆客户端。
-7. 长任务/定时器挂插件专属 `trantor::EventLoopThread`，**禁止**占用 app 事件循环。
-8. `shutdown()` 排水用 promise 哨兵 + `invalidateTimer`，**禁止** sleep 猜测。
-9. 静态库插件**必须**提供并在 main 调用 `ensureLinked()`；控制器注册走 `registerHandler`。
-10. 需要插件指针接线或完整路由表的逻辑放 BeginningAdvice，且按依赖序注册。
+1. A Plugin inherits `drogon::Plugin<T>` and implements `initAndStart` + `shutdown`.
+2. `initAndStart` is called synchronously before `run()` — **never** block; use `std::async` for slow work.
+3. Config is declared via the `plugins` array of `config.json`; the `config` field is passed to `initAndStart`.
+4. Business code uses `app().getPlugin<T>()()` to get the singleton; **never** manually `new`.
+5. A Plugin does not handle requests; use a Filter for request interception, a Middleware for the global processing chain.
+6. Lifecycle: the DB/Redis clients are already available at `initAndStart` time; `shutdown()` runs on the main loop thread in reverse initialization order and the DB/Redis clients still exist then — **never** tear the clients down first inside shutdown.
+7. Hang long tasks/timers on the plugin's own `trantor::EventLoopThread`; **never** occupy the app's event loop.
+8. Drain in `shutdown()` with a promise sentinel + `invalidateTimer`; **never** guess with `sleep`.
+9. Static-library plugins **must** provide `ensureLinked()` and call it in main; controller registration goes through `registerHandler`.
+10. Put logic that needs plugin-pointer wiring or the full route table in BeginningAdvice, registered in dependency order.
 
-## 禁止模式清单
+## Forbidden Patterns
 
-- **禁止**在 `initAndStart` 里阻塞（它在 `run()` 前同步执行）；耗时初始化丢 `std::async` 或线程池。
-- **禁止**在 `run()` 之前调用 `getPlugin` / `getDbClient`（插件与客户端尚未创建）。
-- **禁止**在 `shutdown()` 里先拆 DB/Redis 客户端——客户端此刻仍在，按初始化逆序清理。
-- **禁止**占用 app 全局事件循环跑长任务/定时器；用插件专属 `trantor::EventLoopThread`。
-- **禁止**用 `sleep` 猜测排水完成；用 promise 哨兵 + `invalidateTimer`。
-- **禁止**在业务代码里手动 `new Plugin()`；用 `app().getPlugin<T>()()`。
-- **禁止**依赖静态库插件的隐式自动注册——**必须**提供并在 `main` 调用 `ensureLinked()`。
+- **Never** block inside `initAndStart` (it runs synchronously before `run()`); push slow initialization to `std::async` or the thread pool.
+- **Never** call `getPlugin` / `getDbClient` before `run()` (plugins and clients do not exist yet).
+- **Never** tear the DB/Redis clients down first inside `shutdown()` — the clients still exist at that point; clean up in reverse initialization order.
+- **Never** occupy the app's global event loop with long tasks/timers; use the plugin's own `trantor::EventLoopThread`.
+- **Never** guess drain completion with `sleep`; use a promise sentinel + `invalidateTimer`.
+- **Never** manually `new Plugin()` in business code; use `app().getPlugin<T>()()`.
+- **Never** rely on implicit auto-registration of a static-library plugin — **always** provide `ensureLinked()` and call it in `main`.
 
 ## Error handling
 
-- `plugin_name` 为空：返回错误消息
-- `purpose` 为空：返回错误消息
-- `config_keys` 格式无效：返回错误消息
+- `plugin_name` empty: return an error message
+- `purpose` empty: return an error message
+- `config_keys` invalid format: return an error message

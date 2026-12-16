@@ -1,35 +1,35 @@
 ---
 name: drogon-gen-session-auth
-description: 需要基于 drogon Session 实现登录 / 登出 / 鉴权（含防 session fixation 与 Cookie 安全）时生成 handler 代码。
+description: Use when implementing login / logout / auth checks based on the drogon Session (including session fixation protection and cookie security) to generate handler code.
 license: MIT
 ---
 
 # drogon-gen-session-auth
 
-生成基于 drogon `Session` 的登录 / 登出 / 鉴权 handler 代码。
+Generates login / logout / auth handler code based on the drogon `Session`.
 
-## 使用场景
+## When to use
 
-当需要实现用户登录、登出、或基于会话的访问控制时，使用此技能生成符合 drogon 会话纪律（M 组）的代码。
+When you need to implement user login, logout, or session-based access control, use this skill to generate code that follows the drogon session discipline (group M).
 
-## 输入参数
+## Input parameters
 
-- `route`: 路由路径（如 `/login`、`/logout`）
-- `auth_mode`: 模式（`login`、`logout`、`check`）
-- `user_field`: 用户标识字段名（可选，默认 `userId`）
+- `route`: route path (e.g. `/login`, `/logout`)
+- `auth_mode`: mode (`login`, `logout`, `check`)
+- `user_field`: session key for the user id (optional, default `userId`)
 
-## 输出
+## Output
 
-1. lambda 路由 handler（用 `app().registerHandler`）
-2. 正确的 session 读写（`getOptional` / `insert` / `modify`）
-3. 登录成功后 `changeSessionIdToClient()` 防 fixation
-4. 启动链 `enableSession(timeout)` 提示
+1. lambda route handler (using `app().registerHandler`)
+2. Correct session read/write (`getOptional` / `insert` / `modify`)
+3. `changeSessionIdToClient()` after successful login to prevent fixation
+4. Startup chain `enableSession(timeout)` reminder
 
-## 示例
+## Example
 
 ```
 /drogon-gen-session-auth route=/login auth_mode=login
 ```
 
-## 参考文件
-详细实现指南见 `references/code-guide.md`（含参数验证、代码模板、禁止模式清单）。生成代码前先读取该文件。
+## Reference files
+See `references/code-guide.md` for the detailed implementation guide (input validation, code templates, Forbidden Patterns). Read it before generating code.

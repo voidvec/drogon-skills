@@ -7,7 +7,7 @@ Extract from user input:
 - `test_type`: Test type (`unit`/`integration`/`async_db`, default `unit`)
 - `assertions`: Assertion description (e.g. `status=200, body contains "success"`)
 
-## 禁止模式清单
+## Forbidden Patterns
 
 - `done()` — **does not exist**, drogon has no async completion callback
 - `ASSERT_*` — Google Test macros, not used by drogon
@@ -27,12 +27,12 @@ Extract from user input:
 | Nested sub-test | `SUBSECTION("name"){...}` / `SUBTEST("name"){...}` | — | — |
 | Explicit success | `SUCCESS()` | — | — |
 
-## 测试组织约定
+## Test organization conventions
 
-- **目录约定**：测试用例放 `tests/` 目录（源文件用 `.cc`）。
-- **CMake 注册**：`find_package(Drogon CONFIG REQUIRED)` 已经 `include` 了 `ParseAndAddDrogonTests.cmake`（`DrogonConfig.cmake.in:53-58`），随后调用 `ParseAndAddDrogonTests(${test_target})` 即可，**无需手写 `add_test`**。⚠️ 但它**不扫目录**：入口函数只取 `get_target_property(SourceFiles ${TestTarget} SOURCES)`（`cmake/ParseAndAddDrogonTests.cmake:74-79`），再逐个用 `${CMAKE_CURRENT_SOURCE_DIR}/${SourceFile}` 拼路径解析（`:39-40`）。也就是说**凡是没写进 `add_executable(...)` 源列表的 `.cc`，一条 ctest 都不会注册**，而且不报错——最容易踩成"测试目录里文件写好了、`ctest` 显示 0 个用例"。另需 `enable_testing()`，`ctest` 才有测试可跑。
-- **注册粒度**：解析器用正则 `[ \t]*DROGON_TEST[ \t]*\([a-zA-Z0-9_]+\)` 抓用例名（`:50`），每个名字生成 `add_test(NAME <用例名> COMMAND <target> -r <用例名>)`（`:68`）——同一个二进制、每条用例一个 ctest 条目。所以：用例名只能含字母/数字/下划线、**在整个 target 内必须唯一**（重名会在 ctest 里互相覆盖），写在注释里的 `DROGON_TEST` 会被 `RemoveComments` 去掉。
-- **自动注册**：每个 `DROGON_TEST(MyTest)` 宏生成一个 `DrObject` 子类，框架通过 `DrClassMap` 在静态初始化期自动登记，`drogon::test::run()` 时枚举执行。
+- **Directory convention**: test cases go in the `tests/` directory (source files use `.cc`).
+- **CMake registration**: `find_package(Drogon CONFIG REQUIRED)` already `include`s `ParseAndAddDrogonTests.cmake` (`DrogonConfig.cmake.in:53-58`); afterwards just call `ParseAndAddDrogonTests(${test_target})` — **no need to hand-write `add_test`**. ⚠️ But it **does not scan directories**: the entry function only reads `get_target_property(SourceFiles ${TestTarget} SOURCES)` (`cmake/ParseAndAddDrogonTests.cmake:74-79`) and then resolves each entry by joining `${CMAKE_CURRENT_SOURCE_DIR}/${SourceFile}` (`:39-40`). In other words, **any `.cc` not listed in the `add_executable(...)` source list gets zero ctest entries registered, with no error reported** — the easiest trap to hit is "the test files are written in the tests directory, but `ctest` shows 0 tests". You also need `enable_testing()`, or `ctest` has no tests to run.
+- **Registration granularity**: the parser grabs case names with the regex `[ \t]*DROGON_TEST[ \t]*\([a-zA-Z0-9_]+\)` (`:50`) and generates `add_test(NAME <case name> COMMAND <target> -r <case name>)` per name (`:68`) — same binary, one ctest entry per case. So: case names may contain only letters/digits/underscores and **must be unique across the whole target** (duplicates overwrite each other in ctest), and a `DROGON_TEST` written inside a comment is stripped by `RemoveComments`.
+- **Automatic registration**: each `DROGON_TEST(MyTest)` macro generates a `DrObject` subclass; the framework registers it via `DrClassMap` during static initialization and enumerates and runs them when `drogon::test::run()` is called.
 
 ## Code generation
 
@@ -112,25 +112,25 @@ int main(int argc, char *argv[]) {
 }
 ```
 
-## 自定义 test main 模式（pay-plugin 实战，源码核对）
+## Hand-written test main pattern (pay-plugin practice, source-verified)
 
-### DROGON_TEST_MAIN 的真相
+### The truth about DROGON_TEST_MAIN
 
-`lib/inc/drogon/drogon_test.h`（739 行）里**没有** `DROGON_TEST_MAIN` 这个宏——定义它不会展开出任何 main。pay-plugin 与 drogon 官方示例（`examples/redis_cache/test/test_main.cc:1`）文件开头的 `#define DROGON_TEST_MAIN` 是不被消费的残留写法。结论：
-- 测试 main **必须手写**；
-- 生成代码时**不要**依赖（也不要生成）`#define DROGON_TEST_MAIN` 产生任何行为——它只是历史装饰。
+`lib/inc/drogon/drogon_test.h` (739 lines) contains **no** `DROGON_TEST_MAIN` macro — defining it does not expand into any main. The `#define DROGON_TEST_MAIN` at the top of pay-plugin and of the official drogon example (`examples/redis_cache/test/test_main.cc:1`) is a leftover that nothing consumes. Conclusions:
+- the test main **must be hand-written**;
+- when generating code, **do not** rely on (and do not generate) `#define DROGON_TEST_MAIN` for any behavior — it is purely historical decoration.
 
-`test::run` 真实签名（`drogon_test.h:383`）：
+The real signature of `test::run` (`drogon_test.h:383`):
 
 ```cpp
 namespace drogon { namespace test {
-DROGON_EXPORT int run(int argc, char **argv);   // 返回值直接作为进程退出码
+DROGON_EXPORT int run(int argc, char **argv);   // the return value is used directly as the process exit code
 } }
 ```
 
-### 手写 main 骨架（跑完整 app 的集成测试）
+### Hand-written main skeleton (integration tests running the full app)
 
-需要加载配置/起真实监听时，用 drogon 官方模式（`examples/redis_cache/test/test_main.cc`，pay-plugin 同构）：把 `app().run()` 放到工作线程，主线程等待事件循环就绪后跑测试，最后优雅退出：
+When you need to load configuration / start real listeners, use the official drogon pattern (`examples/redis_cache/test/test_main.cc`; pay-plugin is structurally identical): put `app().run()` on a worker thread, have the main thread wait until the event loop is ready, run the tests, and finally exit gracefully:
 
 ```cpp
 #include <drogon/drogon_test.h>
@@ -140,9 +140,9 @@ DROGON_EXPORT int run(int argc, char **argv);   // 返回值直接作为进程�
 
 int main(int argc, char **argv)
 {
-    // ---- 前置准备区：test::run 之前做完 ----
-    // (1) 加载配置（含环境变量占位符替换）
-    // (2) 改写监听端口，避免与 dev server 冲突（见下 PAY_TEST_PORT 模式）
+    // ---- Pre-setup area: complete before test::run ----
+    // (1) Load configuration (including environment variable placeholder substitution)
+    // (2) Rewrite the listening port to avoid clashing with the dev server (see the PAY_TEST_PORT pattern below)
     // drogon::app().loadConfigJson(std::move(processedConfig));
 
     std::promise<void> p1;
@@ -150,22 +150,22 @@ int main(int argc, char **argv)
 
     // Start the main loop on another thread
     std::thread thr([&]() {
-        app().getLoop()->queueInLoop([&p1]() { p1.set_value(); });  // loop 就绪信号
+        app().getLoop()->queueInLoop([&p1]() { p1.set_value(); });  // loop-ready signal
         app().run();
     });
 
-    f1.get();                                // 只在事件循环真正启动后继续
-    int status = test::run(argc, argv);      // 主线程跑全部 DROGON_TEST
+    f1.get();                                // continue only after the event loop has truly started
+    int status = test::run(argc, argv);      // main thread runs all DROGON_TEST
 
-    app().getLoop()->queueInLoop([]() { app().quit(); });  // 优雅退出
+    app().getLoop()->queueInLoop([]() { app().quit(); });  // graceful exit
     thr.join();
     return status;
 }
 ```
 
-### PAY_TEST_PORT 端口隔离模式（pay-plugin 实测）
+### The PAY_TEST_PORT port isolation pattern (field-tested in pay-plugin)
 
-config.json 常是宿主示例的直拷（端口 5566）；测试二进制与本地 dev server 同端口时，drogon 的 `reuse_port` 会让两个进程**随机互相劫持请求**。测试 main 载入配置后**必须**改写端口：
+config.json is often a verbatim copy of the host example (port 5566); when the test binary shares a port with the local dev server, drogon's `reuse_port` makes the two processes **randomly hijack each other's requests**. After loading the configuration, the test main **must** rewrite the port:
 
 ```cpp
 inline int testPort()
@@ -176,21 +176,21 @@ inline int testPort()
         if (port > 0 && port < 65536)
             return port;
     }
-    return 5567;   // 默认测试端口，避开 dev server 的 5566
+    return 5567;   // default test port, avoiding the dev server's 5566
 }
 
-// loadConfigJson 之前，遍历改写所有 listener：
+// before loadConfigJson, rewrite every listener in a loop:
 for (auto &listener : processedConfig["listeners"])
 {
     listener["port"] = testPort();
 }
 ```
 
-**连带纪律**：`custom_config` 里凡是指向"本进程自己"的 URL（如 `metrics_base_url`）也要同步改写成测试端口——否则测试会静默读到 dev server 的数据（pay-plugin 记录的实测坑）。
+**Related discipline**: any URL inside `custom_config` that points to "this process itself" (e.g. `metrics_base_url`) must likewise be rewritten to the test port — otherwise the tests silently read the dev server's data (a pitfall recorded by pay-plugin).
 
-### 防 ctest 挂死：future 只在 ready 后 get
+### Preventing ctest hangs: get() a future only after it is ready
 
-drogon 的 `CHECK` 失败**不会中止**测试——`CHECK(fut.wait_for(5s) == ready)` 失败后紧跟的 `fut.get()` 会无超时永久阻塞，挂死整个 ctest。用守卫函数把"等待"变成可失败的断言（pay-plugin 实测）：
+A failed drogon `CHECK` **does not abort** the test — after `CHECK(fut.wait_for(5s) == ready)` fails, the immediately following `fut.get()` blocks forever without a timeout and hangs the whole ctest run. Use a guard function to turn "waiting" into a fail-able assertion (field-tested in pay-plugin):
 
 ```cpp
 template <typename T, typename Rep, typename Period>
@@ -201,12 +201,12 @@ inline bool waitForFutureReady(
     return fut.wait_for(timeout) == std::future_status::ready;
 }
 
-// 用法：先 REQUIRE 就绪，再 get
+// usage: REQUIRE readiness first, then get
 REQUIRE(waitForFutureReady(fut, std::chrono::seconds(5)));
-auto value = fut.get();   // 只有已知 ready 才会执行到这里
+auto value = fut.get();   // reached only when known ready
 ```
 
-## CMake 接线（pay-plugin `tests/CMakeLists.txt` 模式）
+## CMake wiring (the pay-plugin `tests/CMakeLists.txt` pattern)
 
 ```cmake
 cmake_minimum_required(VERSION 3.21)
@@ -218,18 +218,18 @@ add_executable(${PROJECT_NAME}
     unit/FooTest.cc
     integration/BarTest.cc
 )
-# 测试复用宿主代码：链接宿主的 OBJECT/STATIC 库目标
-# （pay-plugin 链接 pay_core pay_host_core）
+# tests reuse host code: link the host OBJECT/STATIC library targets
+# (pay-plugin links pay_core pay_host_core)
 target_link_libraries(${PROJECT_NAME} PRIVATE my_core my_host_core Drogon::Drogon)
 
-# config.json / .env 必须出现在测试二进制旁（运行时 CWD 解析）
+# config.json / .env must sit next to the test binary (resolved against the runtime CWD)
 add_custom_command(
     TARGET ${PROJECT_NAME} POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
             "${CMAKE_CURRENT_SOURCE_DIR}/../app/config.json"
             "$<TARGET_FILE_DIR:${PROJECT_NAME}>/config.json"
 )
-# .env 不入库：仅在存在时复制（CI 干净 checkout 没有 .env，不能让构建失败）
+# .env is not committed: copy only when present (a clean CI checkout has no .env; the build must not fail)
 if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../app/.env")
     add_custom_command(
         TARGET ${PROJECT_NAME} POST_BUILD
@@ -241,33 +241,33 @@ endif()
 
 if(MSVC)
     target_compile_options(${PROJECT_NAME} PRIVATE
-        /bigobj   # 大量模板实例化（drogon handler/测试宏）超出 MSVC 段数上限
-        /utf-8)   # 与库目标同源码编码契约
+        /bigobj   # heavy template instantiation (drogon handlers/test macros) exceeds the MSVC section limit
+        /utf-8)   # same source-encoding contract as the library targets
 endif()
 
-# 单进程跑全部 DROGON_TEST；退出码原样传给 CTest。
-# WORKING_DIRECTORY 钉在二进制目录，./config.json ./.env 才能解析。
-# ⚠️ enable_testing() 必须在 add_test 之前出现于本 CMakeLists（或父级），
-#    否则 ctest 报 "No tests were found"，add_test 静默失效。
+# run all DROGON_TEST in a single process; the exit code is passed to CTest unchanged.
+# WORKING_DIRECTORY is pinned to the binary directory so ./config.json and ./.env resolve.
+# ⚠️ enable_testing() must appear before add_test in this CMakeLists (or a parent),
+#    otherwise ctest reports "No tests were found" and add_test silently does nothing.
 enable_testing()
 add_test(NAME MyAppTests COMMAND ${PROJECT_NAME}
          WORKING_DIRECTORY $<TARGET_FILE_DIR:${PROJECT_NAME}>)
 ```
 
-与「CMake 注册」节的 `ParseAndAddDrogonTests` 二选一：
-- `ParseAndAddDrogonTests(target)`：每个 `DROGON_TEST` 一个 ctest 条目（`-r Name` 单跑），失败定位细，但每条目起一次完整进程（重复加载配置/建连接）。用它同样需要 `enable_testing()`，且**它只认 target 的 SOURCES**（见上）。
-- 单 `add_test` 全跑（pay-plugin 模式）：一个进程顺序跑全部用例，启动开销一次付清；隔离需求靠端口/DB 名解决（见下节）。
+Pick one of this or the `ParseAndAddDrogonTests` approach from the "CMake registration" section:
+- `ParseAndAddDrogonTests(target)`: one ctest entry per `DROGON_TEST` (`-r Name` runs a single case); failure localization is fine-grained, but each entry starts a full process (re-loading config / re-creating connections). It likewise requires `enable_testing()`, and **it only reads the target's SOURCES** (see above).
+- Single `add_test` running everything (the pay-plugin pattern): one process runs all cases sequentially, paying the startup overhead once; isolation needs are solved with ports/DB names (see next section).
 
-## 并行/串行注意（端口与数据库隔离）
+## Parallel/serial notes (port and database isolation)
 
-- **端口冲突**：
-  - 测试监听端口**必须**与 dev server、与同时跑的其他测试二进制错开（PAY_TEST_PORT 环境变量可覆盖，默认取专用端口）；`reuse_port` 开启时同端口进程会互相劫持请求，症状是"随机失败"而非"启动失败"，极难排查。
-  - 集成测试内 `HttpClient::newHttpClient("http://127.0.0.1:<port>")` 的 port 取同一个测试端口常量，**禁止**把 dev 端口硬编码进用例。
-- **数据库隔离**：
-  - 测试**必须**连独立数据库（独立 `dbname`，或 sqlite `:memory:`），**禁止**指向 dev/prod 库——测试数据会污染真实数据。多环境配置里用 `config.ci.json` 单独声明测试库（authforge 实践：CI 配置用内存存储/禁用持久化）。
-  - 需要清理状态时优先**事务回滚**（每用例开事务、断言后 rollback），次选 TRUNCATE 重置脚本；重置脚本**禁止**进生产迁移版本链（pay-plugin 把 `sql/000_*.sql` 测试重置助手放在版本链外，部署器自动跳过）。
-  - ctest 并行（`ctest -j`）时同库用例会互相踩：要么库按 worker 隔离（库名带序号），要么该套测试声明为串行（ctest 资源/标签约束）。
-- **配置联动**：改监听端口时同步检查 `custom_config` 内的自身 URL（见 PAY_TEST_PORT 节）。
+- **Port conflicts**:
+  - The test listening port **must** differ from the dev server and from other test binaries running at the same time (overridable via the PAY_TEST_PORT environment variable, defaulting to a dedicated port); with `reuse_port` enabled, same-port processes hijack each other's requests — the symptom is "random failures" rather than "startup failure", which is extremely hard to diagnose.
+  - Inside integration tests, the port in `HttpClient::newHttpClient("http://127.0.0.1:<port>")` must use the same test port constant; **never** hard-code the dev port into a test case.
+- **Database isolation**:
+  - Tests **must** connect to a dedicated database (separate `dbname`, or sqlite `:memory:`); **never** point at dev/prod databases — test data would pollute real data. In multi-environment configuration, declare the test database separately in `config.ci.json` (authforge practice: the CI configuration uses in-memory storage / disables persistence).
+  - When state cleanup is needed, prefer **transaction rollback** (open a transaction per case, rollback after the assertions), with TRUNCATE reset scripts as the second choice; reset scripts must **never** enter the production migration version chain (pay-plugin keeps the `sql/000_*.sql` test reset helpers outside the version chain, and the deployer skips them automatically).
+  - Under ctest parallelism (`ctest -j`), cases sharing a database trample each other: either isolate the database per worker (sequence numbers in the DB name) or declare the suite serial (ctest resource/label constraints).
+- **Config coupling**: when changing the listening port, also check the self-URLs inside `custom_config` (see the PAY_TEST_PORT section).
 
 ## Key rules
 
@@ -275,10 +275,10 @@ add_test(NAME MyAppTests COMMAND ${PROJECT_NAME}
 2. **`CHECK` vs `REQUIRE`**: use `CHECK` for non-fatal (continues), `REQUIRE` for fatal (stops test)
 3. **Database tests assert inside callbacks** (`execSqlAsync` success/failure callbacks)
 4. **`addDbClient` is called in `main()`**, not inside test cases
-5. 测试 main 手写（drogon 无 `DROGON_TEST_MAIN` 宏），集成测试用「工作线程 `app().run()` + `test::run` + `queueInLoop(quit)`」骨架。
-6. 测试端口与 dev server 隔离（PAY_TEST_PORT 模式），`custom_config` 里的自身 URL 一并改写。
-7. future 等待先 `REQUIRE(waitForFutureReady(...))` 再 `.get()`，**禁止**裸 `get()`（ctest 挂死根因）。
-8. 测试连独立 DB/事务回滚；CMake POST_BUILD 复制 config.json/.env（.env 条件复制）；MSVC 加 `/bigobj /utf-8`。
+5. Hand-write the test main (drogon has no `DROGON_TEST_MAIN` macro); integration tests use the "worker thread `app().run()` + `test::run` + `queueInLoop(quit)`" skeleton.
+6. Isolate the test port from the dev server (the PAY_TEST_PORT pattern); rewrite the self-URLs in `custom_config` as well.
+7. Wait on futures with `REQUIRE(waitForFutureReady(...))` before `.get()`; bare `get()` is **forbidden** (root cause of ctest hangs).
+8. Tests connect to a dedicated DB / use transaction rollback; CMake POST_BUILD copies config.json/.env (.env copied conditionally); add `/bigobj /utf-8` for MSVC.
 
 ## Error handling
 
