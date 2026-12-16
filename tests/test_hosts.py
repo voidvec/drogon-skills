@@ -50,13 +50,13 @@ def _version():
 def test_agents_md_is_transformed_from_claude_md():
     text = (REPO_ROOT / "AGENTS.md").read_text(encoding="utf-8")
     # 去宿主专有:安装/升级章节必须被剥离
-    assert "## 安装 / 升级" not in text
+    assert "## Installation / Upgrade" not in text
     # 规则主体保留
-    for marker in ("异步回调模型", "Skill 路由表", "drogon-gen-orm-model", "防错兜底"):
+    for marker in ("Async Callback Model", "Skill Routing Table", "drogon-gen-orm-model", "Guardrail Backstop"):
         assert marker in text, f"missing {marker}"
     # 生成说明 + 路由表可用性说明
-    assert "自动生成" in text and "请勿手改" in text
-    assert "领域地图" in text
+    assert "auto-generated" in text and "do not edit manually" in text
+    assert "domain map" in text
 
 
 def test_host_artifacts_exist_and_valid_json():
@@ -1691,7 +1691,7 @@ def test_cursor_native_plugin_and_logo():
     [
         ("windsurf", ".windsurf/skills", ".windsurf/rules/drogon-plugin.md", "trigger: always_on"),
         ("copilot-github", ".github/skills", ".github/instructions/drogon-plugin.instructions.md", 'applyTo: "**"'),
-        ("cline", ".cline/skills", ".clinerules/drogon-plugin.md", "异步回调模型"),
+        ("cline", ".cline/skills", ".clinerules/drogon-plugin.md", "Async Callback Model"),
         ("opencode", ".opencode/skills", "AGENTS.md", "<!-- drogon-plugin begin -->"),
         ("kiro", ".kiro/skills", ".kiro/steering/drogon-plugin.md", "inclusion: always"),
     ],

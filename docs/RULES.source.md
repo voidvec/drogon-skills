@@ -1,66 +1,66 @@
-# Drogon 后端开发规则（单一事实源）
+# Drogon Backend Development Rules (Single Source of Truth)
 
-> 本文件是 Drogon 后端开发规则的宿主中立唯一事实源（针对 drogon v1.9.13）。
-> 请只编辑本文件，然后运行 `python scripts/gen-host-artifacts.py` 同步生成 `AGENTS.md`、`GEMINI.md`、`rules/AGENTS.md` 与 `CLAUDE.md`。
+> This file is the single host-neutral source of truth for the Drogon backend development rules (targeting drogon v1.9.13).
+> Edit only this file, then run `python scripts/gen-host-artifacts.py` to regenerate `AGENTS.md`, `GEMINI.md`, `rules/AGENTS.md`, and `CLAUDE.md`.
 
-## A. 异步回调模型（所有 handler 的最高纪律）
+## A. Async Callback Model (the highest discipline for every handler)
 
-Drogon 的每个 handler 接收一个 `std::function<void(const HttpResponsePtr &)>` 回调。**响应的发出只与回调是否被调用有关，与 handler 是否 return 无关**。
+Every Drogon handler receives a `std::function<void(const HttpResponsePtr &)>` callback. **Whether a response is sent depends solely on whether the callback is invoked — it has nothing to do with whether the handler returns**.
 
-1. **恰好一次**：每个 handler 必须在**所有代码路径**（含错误/异常/提前返回）上**恰好调用一次** `callback`。
-2. **绝不重复**：禁止第二次调用 `callback`（未定义行为，可能重复响应或连接污染）。
-3. **禁止 handler 内同步阻塞**：不得在 handler 内做阻塞式同步 I/O（同步读 DB、`sleep`、长计算、阻塞文件读写）后再 `callback`。改用 drogon 异步 API，或丢到线程池，完成处就近 `callback`。
-4. **按值捕获回调**：异步/延迟场景下 `callback` 必须**按值捕获**进闭包，确保生命周期超出 handler 栈帧；悬空回调会崩溃。
-5. **异常不得逃逸 handler**：用 try/catch 包裹业务逻辑，每个 catch 路径都调 `callback(错误响应)`。框架默认异常处理器只是兜底，**不能替代**你对 callback 的保证。全局兜底用 `app().setExceptionHandler`（不替代各 handler 自身的纪律）。
-6. **优先协程**：`__cpp_impl_coroutine` 已定义且 CMake `USE_COROUTINE=ON` 时，优先用协程 handler（`Task<HttpResponsePtr>`，框架负责异常与响应交付）。`AsyncTask` 抛未处理异常会 `std::terminate`，用时必须 try/catch。**裸协程 handler 的 req/callback 参数必须按值传递**（挂起恢复后引用悬空）。协程细节用 `drogon-gen-coroutine-handler` skill。
+1. **Exactly once**: every handler must invoke `callback` **exactly once on every code path** (including errors, exceptions, and early returns).
+2. **Never twice**: invoking `callback` a second time is forbidden (undefined behavior; it may duplicate the response or pollute the connection).
+3. **No synchronous blocking inside a handler**: never do blocking synchronous I/O in a handler (synchronous DB reads, `sleep`, long computations, blocking file I/O) and then call `callback`. Use drogon's async APIs, or offload the work to a thread pool and call `callback` right where the work completes.
+4. **Capture the callback by value**: in async/deferred scenarios the `callback` must be **captured by value** into the closure so its lifetime outlives the handler stack frame; a dangling callback crashes.
+5. **No exception may escape the handler**: wrap business logic in try/catch, and every catch path must call `callback(error response)`. The framework's default exception handler is only a safety net and **cannot replace** your callback guarantee. For a global net use `app().setExceptionHandler` (it still does not replace each handler's own discipline).
+6. **Prefer coroutines**: when `__cpp_impl_coroutine` is defined and CMake sets `USE_COROUTINE=ON`, prefer coroutine handlers (`Task<HttpResponsePtr>`; the framework handles exception and response delivery). An `AsyncTask` that throws an unhandled exception calls `std::terminate`, so always try/catch it. **Bare coroutine handlers must take their req/callback parameters by value** (references dangle across suspend/resume). For coroutine details use the `drogon-gen-coroutine-handler` skill.
 
-## B. 事件循环模型（Trantor IO）
+## B. Event Loop Model (Trantor IO)
 
-Drogon 跑在 trantor 的事件循环上；配置项 `number_of_threads` 决定循环数（**值为 0 表示按 CPU 硬件并发数自动设置**），每条连接钉在某个循环上。
+Drogon runs on trantor event loops; the `number_of_threads` config decides the loop count (**a value of 0 means it is set automatically from the CPU hardware concurrency**), and every connection is pinned to one loop.
 
-1. **事件循环线程不可阻塞**：禁止在事件循环线程做任何阻塞工作（同步 DB 调用、`sleep`、长计算、阻塞文件 I/O）——会拖死同一循环上所有其他连接。
-2. **重/阻塞活儿走线程池**：把重活儿交给独立线程池；完成后用 `runInLoop` 派回连接所属的事件循环，再在那里 `callback`。长周期任务可建专属 `trantor::EventLoopThread`（见 `drogon-gen-plugin` skill）。
-3. **跨循环共享状态加锁**：跨循环共享的状态必须加锁；更优是保持状态"循环局部"（`IOThreadStorage<T>`），或用 `runInLoop` 派发到归属循环访问。跨线程操作连接对象（如 WebSocketConnection）必须先派发回其所属循环。
+1. **Event-loop threads must not block**: never do any blocking work on an event-loop thread (synchronous DB calls, `sleep`, long computations, blocking file I/O) — it stalls every other connection on the same loop.
+2. **Heavy/blocking work goes to a thread pool**: hand heavy work to a separate thread pool; when it completes, use `runInLoop` to dispatch back to the connection's own event loop and call `callback` there. Long-lived tasks can own a dedicated `trantor::EventLoopThread` (see the `drogon-gen-plugin` skill).
+3. **Lock state shared across loops**: state shared across loops must be locked; better yet, keep it loop-local (`IOThreadStorage<T>`), or use `runInLoop` to dispatch access back to the owning loop. Touching a connection object (e.g. WebSocketConnection) from another thread requires dispatching back to its owning loop first.
 
-## Skill 路由表
+## Skill Routing Table
 
-遇到下列任务时，**主动调用对应 Skill**——详细模板、API 签名、禁止模式清单都在 skill 的 `references/code-guide.md` 里，按需加载以节省上下文。
+For the tasks below, **proactively invoke the matching skill** — detailed templates, API signatures, and forbidden-pattern lists live in each skill's `references/code-guide.md`; they are loaded on demand to save context.
 
-| 任务 | Skill | 说明 |
-|------|-------|------|
-| 创建控制器（.h+.cc） | `drogon-create-controller` | simple/http/websocket；含路径前缀差异、`{}`/`{N}` 路径参数、WebSocket 宏、自动注册、生命周期纪律 |
-| 现代 lambda 内联路由 | `drogon-gen-lambda-handler` | `app().registerHandler` + `{N}` 参数绑定；与经典宏二选一不混用 |
-| ORM CRUD 代码 | `drogon-gen-orm-crud` | 回调式 + 协程式；含禁 `execSqlSync`、双回调、事务纪律 |
-| 从数据库生成 ORM 模型 | `drogon-gen-orm-model` | `drogon_ctl create model` 全参数；生成物约定、CMake 接入、MSVC/C++20 codecvt shim、禁止手改生成文件 |
-| 数据库配置 | `drogon-gen-db-config` | PG/MySQL/SQLite；含键名黑名单、`loadConfigFile` 异常、运行期 `DrogonDbException`、SQL 注入防护 |
-| Redis 配置 + 用法 | `drogon-gen-redis-config` | 配置 + 单例/异步/异常/订阅防泄漏；`execCommandAsync` 双回调、格式化参数、协程 |
-| 通用配置文件 | `drogon-setup-config` | listeners/app/SSL/静态文件/会话；含 `custom_config`+`getCustomConfig`、`loadConfigJson`、多环境 |
-| CMake 构建 | `drogon-gen-cmake` | find_package/ORM/协程；含 Conan 2、`drogon_create_views`、drogon_ctl 模型接入、MSVC 专项 |
-| 协程 handler/中间件 | `drogon-gen-coroutine-handler` | Task/AsyncTask 语义、参数按值生命周期、`forwardCoro` |
-| HTTP 出站请求 | `drogon-gen-http-client` | 异步/协程/反向代理 forward；含同步 `sendRequest` 死锁保护、timeout |
-| CSP 视图模板 | `drogon-gen-csp-view` | 语法速查、布局、HttpViewData；含 `drogon_ctl create view` 管线、禁拼 HTML |
-| Filter（请求拦截） | `drogon-gen-filter` | 认证/限流/输入校验；含 `doFilter(fcb,fccb)`、`AutoCreation=false` |
-| Middleware（全局处理链） | `drogon-gen-middleware` | 日志/CORS/性能计时；含 `invoke(nextCb,mcb)` |
-| Plugin（系统级扩展） | `drogon-gen-plugin` | 连接池/第三方 SDK 初始化；含生命周期与 `shutdown()` 排水、专属 EventLoopThread、静态库注册丢失对策 |
-| Advice（AOP 切面） | `drogon-gen-advice` | 11 个内建切面；含拦截型 vs 观察型、注册时机 |
-| 文件上传 | `drogon-gen-file-upload` | MultiPart 解析+校验+落盘；含 `setClientMaxBodySize`、路径穿越 |
-| 流式上传/下载 | `drogon-gen-stream` | RequestStream 三回调流式上传；chunked 流式响应；大文件不占内存 |
-| Session 登录鉴权 | `drogon-gen-session-auth` | 登录/登出/鉴权；含 `changeSessionIdToClient` 防 fixation、Cookie 安全（HttpOnly/Secure/SameSite） |
-| WebSocket 长连接 | `drogon-gen-websocket` | WS 控制器宏、连接管理/广播、跨线程 send 安全、心跳 |
-| 限流 | `drogon-gen-rate-limiter` | Hodor 插件配置 + 自定义 429；编程式 RateLimiter/SafeRateLimiter；Redis 分布式限流 |
-| 监控指标 | `drogon-gen-monitoring` | PromExporter 插件 + Counter/Gauge/Histogram 采集；禁手写 /metrics |
-| 测试 | `drogon-gen-test` | DROGON_TEST；含断言宏、异步测试、CMake 注册（`ParseAndAddDrogonTests` 只认 target 的 SOURCES）、自定义 main 与端口隔离 |
+| Task | Skill | Notes |
+|------|-------|-------|
+| Create controllers (.h + .cc) | `drogon-create-controller` | simple/http/websocket; path-prefix differences, `{}`/`{N}` path parameters, WebSocket macros, auto-registration, lifecycle discipline |
+| Modern lambda inline routes | `drogon-gen-lambda-handler` | `app().registerHandler` + `{N}` parameter binding; choose this or the classic macros, never mix them |
+| ORM CRUD code | `drogon-gen-orm-crud` | callback + coroutine style; bans `execSqlSync`, dual callbacks, transaction discipline |
+| Generate ORM models from a database | `drogon-gen-orm-model` | full `drogon_ctl create model` options; generated-code conventions, CMake integration, MSVC/C++20 codecvt shim, never hand-edit generated files |
+| Database configuration | `drogon-gen-db-config` | PG/MySQL/SQLite; key-name blacklist, `loadConfigFile` exceptions, runtime `DrogonDbException`, SQL-injection protection |
+| Redis config + usage | `drogon-gen-redis-config` | config + singleton/async/error/subscription-leak discipline; `execCommandAsync` dual callbacks, format args, coroutines |
+| General config files | `drogon-setup-config` | listeners/app/SSL/static files/sessions; `custom_config`+`getCustomConfig`, `loadConfigJson`, multi-environment |
+| CMake build | `drogon-gen-cmake` | find_package/ORM/coroutines; Conan 2, `drogon_create_views`, drogon_ctl model integration, MSVC specifics |
+| Coroutine handler/middleware | `drogon-gen-coroutine-handler` | Task/AsyncTask semantics, by-value parameter lifetimes, `forwardCoro` |
+| Outbound HTTP requests | `drogon-gen-http-client` | async/coroutine/reverse-proxy forward; sync `sendRequest` deadlock protection, timeout |
+| CSP view templates | `drogon-gen-csp-view` | syntax cheat sheet, layouts, HttpViewData; `drogon_ctl create view` pipeline, never concatenate HTML |
+| Filters (request interception) | `drogon-gen-filter` | auth/rate-limit/input validation; `doFilter(fcb,fccb)`, `AutoCreation=false` |
+| Middleware (global processing chains) | `drogon-gen-middleware` | logging/CORS/performance timing; `invoke(nextCb,mcb)` |
+| Plugins (system-level extensions) | `drogon-gen-plugin` | connection pools/third-party SDK init; lifecycle and `shutdown()` drain, dedicated EventLoopThread, static-lib registration loss |
+| Advice (AOP aspects) | `drogon-gen-advice` | 11 built-in aspects; intercepting vs observing, registration timing |
+| File upload | `drogon-gen-file-upload` | MultiPart parsing + validation + persistence; `setClientMaxBodySize`, path traversal |
+| Streaming upload/download | `drogon-gen-stream` | RequestStream three-callback streaming upload; chunked streaming responses; large files without holding them in memory |
+| Session login/auth | `drogon-gen-session-auth` | login/logout/auth; `changeSessionIdToClient` against fixation, cookie security (HttpOnly/Secure/SameSite) |
+| WebSocket long-lived connections | `drogon-gen-websocket` | WS controller macros, connection management/broadcast, cross-thread send safety, heartbeats |
+| Rate limiting | `drogon-gen-rate-limiter` | Hodor plugin config + custom 429; programmatic `RateLimiter`/`SafeRateLimiter`; Redis distributed rate limiting |
+| Monitoring metrics | `drogon-gen-monitoring` | PromExporter plugin + Counter/Gauge/Histogram collection; never hand-write /metrics |
+| Testing | `drogon-gen-test` | DROGON_TEST; assert macros, async tests, CMake registration (`ParseAndAddDrogonTests` only reads a target's SOURCES), custom main and port isolation |
 
-## 通用纪律（跨 Skill）
+## Universal Discipline (Cross-Skill)
 
-- **所有 I/O 必须异步**：DB、Redis、HTTP 出站、文件操作均不得在事件循环线程同步阻塞（见 B.1）。详见各 skill。
-- **所有异步操作必须双回调**：成功 + 失败回调都要处理；失败回调必须 `callback(错误响应)`（见 A.1）。
-- **异常不得逃逸**：handler 内所有可能抛异常的代码都要 try/catch，catch 路径调 `callback`（见 A.5）。
-- **配置加载必须 try/catch**：`app().loadConfigFile()` 失败抛 `std::runtime_error`，不得忽略。
-- **键名严格**：DB 用 `passwd`/`user`/`dbname`，Redis 用 `passwd`/`db`，通用配置用 `enable_session`/`number_of_threads`——禁止错误变体（详见 db-config / redis-config / setup-config skill）。
-- **优先内建能力**：限流优先 Hodor、指标优先 PromExporter、访问日志优先 AccessLogger——配置即用，禁止重造轮子（详见 rate-limiter / monitoring skill）。
-- **生成代码不手改**：`drogon_ctl` 生成的 ORM 模型 / restful 控制器是重生成产物，定制走继承或包装（见 orm-model skill）。
+- **All I/O must be async**: DB, Redis, outbound HTTP, and file operations must never block synchronously on the event-loop thread (see B.1). Details in each skill.
+- **Every async operation needs dual callbacks**: handle both the success and the failure callback; the failure callback must `callback(error response)` (see A.1).
+- **No exception may escape**: wrap everything inside a handler that may throw in try/catch; catch paths call `callback` (see A.5).
+- **Config loading must try/catch**: `app().loadConfigFile()` throws `std::runtime_error` on failure; never ignore it.
+- **Strict key names**: DB uses `passwd`/`user`/`dbname`, Redis uses `passwd`/`db`, general config uses `enable_session`/`number_of_threads` — wrong variants are forbidden (see the db-config / redis-config / setup-config skills).
+- **Prefer built-in capabilities**: rate limiting prefers Hodor, metrics prefer PromExporter, access logs prefer AccessLogger — configure them, do not reinvent them (see the rate-limiter / monitoring skills).
+- **Never hand-edit generated code**: `drogon_ctl`-generated ORM models / restful controllers are regeneration artifacts; customize via inheritance or wrapping (see the orm-model skill).
 
-## 防错兜底
+## Guardrail Backstop
 
-本插件另配 **PostToolUse hook**（`hooks/posttooluse.py`），在每次 Edit/Write 后自动扫描 C++/CSP/config 文件，检测高频 API 误用（不存在的宏、弃用 API、同步阻塞死锁、`operator[]` 误用等）并告警。即使规则一时遗漏，hook 会兜底提示。
+The plugin also ships a **PostToolUse hook** (`hooks/posttooluse.py`) that automatically scans C++/CSP/config files after every Edit/Write, detecting high-frequency API misuse (nonexistent macros, deprecated APIs, sync-blocking deadlocks, `operator[]` misuse, etc.) and warning about it. Even if a rule is momentarily missed, the hook backstops it.

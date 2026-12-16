@@ -1,40 +1,40 @@
 ---
 name: drogon-gen-plugin
-description: 需要应用级生命周期扩展（连接池、第三方 SDK 初始化、专属 EventLoopThread、shutdown 排水）时，生成 drogon Plugin 类与配置声明。
+description: Use when you need an application-level lifecycle extension (connection pool, third-party SDK initialization, dedicated EventLoopThread, shutdown drain); generates the drogon Plugin class and config declaration.
 license: MIT
 ---
 
 # drogon-gen-plugin
 
-生成 drogon Plugin（系统级扩展）类及配置声明。
+Generates a drogon Plugin (system-level extension) class and its config declaration.
 
-## 使用场景
+## When to use
 
-当需要系统级扩展（连接池、第三方 SDK 初始化、全局资源管理）时，使用此技能生成符合 drogon 约定的 Plugin 代码。Plugin 在 `app().run()` 之前同步初始化，整个应用生命周期内单实例存在。
+Use this skill to generate drogon-convention-compliant Plugin code whenever a system-level extension (connection pool, third-party SDK initialization, global resource management) is needed. The plugin is initialized synchronously before `app().run()` and exists as a single instance for the whole application lifecycle.
 
-**与 Filter / Middleware 的区别**：Plugin 不处理请求，负责应用级初始化与资源管理；Filter 做请求拦截，Middleware 做全局处理链。三者职责不得混用。
+**Difference from Filter / Middleware**: a Plugin does not handle requests; it handles application-level initialization and resource management. Filters do request interception; Middleware does the global processing chain. The three roles must not be mixed.
 
-## 输入参数
+## Input parameters
 
 - `plugin_name`: Plugin class name (required)
-- `purpose`: 用途描述（如 `redis_pool`、`sdk_init`）
-- `config_keys`: 配置项（从 `config.json` 的 `plugins` 数组读取的键，格式 `key:type`）
+- `purpose`: description of the purpose (e.g. `redis_pool`, `sdk_init`)
+- `config_keys`: configuration keys (read from the `plugins` array of `config.json`, format `key:type`)
 
-## 输出
+## Output
 
-1. Plugin 类头文件（继承 `drogon::Plugin<ClassName>`）
-2. `initAndStart(const Json::Value &config)` / `shutdown()` 实现
-3. `config.json` 的 `plugins` 数组声明片段
-4. 获取插件实例的代码：`app().getPlugin<ClassName>()`
+1. Plugin class header file (inherits `drogon::Plugin<ClassName>`)
+2. `initAndStart(const Json::Value &config)` / `shutdown()` implementation
+3. Declaration snippet for the `plugins` array of `config.json`
+4. Code for obtaining the plugin instance: `app().getPlugin<ClassName>()`
 
-## 示例
+## Example
 
 ```
 /drogon-gen-plugin plugin_name=RedisPool purpose=redis_pool config_keys=max_connections:int,timeout:double
 ```
 
-生成 Redis 连接池 Plugin。
+Generates a Redis connection pool Plugin.
 
-## 参考文件
+## Reference file
 
-详细实现指南见 `references/code-guide.md`（含 Plugin 规范、三者职责边界对比、禁止模式清单）。生成代码前先读取该文件。
+For the detailed implementation guide see `references/code-guide.md` (Plugin conventions, role-boundary comparison of the three mechanisms, Forbidden Patterns). Read that file before generating code.

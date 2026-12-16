@@ -98,16 +98,18 @@ def test_skill_description_is_trigger_first_and_within_cap():
         fm = _frontmatter_of(name)
         desc = re.search(r"^description:\s*(.+)$", fm, re.M).group(1).strip()
         assert len(desc) <= MAX_DESCRIPTION_CHARS, f"{name}: description too long ({len(desc)})"
-        # 触发词优先:统一"需要……时，…"句式,便于模型按场景匹配
-        assert desc.startswith("需要") and "时" in desc, (
-            f"{name}: description should be trigger-first ('需要……时，…'): {desc[:48]}"
+        # Trigger-first: the description must open with the usage scenario
+        # ("Use when ...") so the model can match it by context.
+        assert desc.startswith("Use when"), (
+            f"{name}: description should be trigger-first ('Use when ...'): {desc[:48]}"
         )
 
 
-# code-guide 的结构契约:每个技能的知识文档必须含"禁止模式清单"章节与至少一个
-# 围栏模板块 —— SKILL.md 的「参考文件」行正是这样向模型承诺的(声明必须为真)。
+# code-guide structural contract: every skill's knowledge doc must contain a
+# "Forbidden Patterns" section and at least one fenced template block —
+# exactly what SKILL.md's Reference line promises (the claim must be true).
 MIN_CODE_GUIDE_LINES = 70
-REQUIRED_GUIDE_SECTION = "## 禁止模式清单"
+REQUIRED_GUIDE_SECTION = "## Forbidden Patterns"
 
 
 def test_every_skill_has_code_guide():

@@ -1,39 +1,39 @@
 ---
 name: drogon-gen-redis-config
-description: 需要配置 drogon Redis 客户端，或编写 execCommandAsync / 订阅 / 协程调用时，生成 config.json 片段与运行期用法代码。
+description: Use when you need to configure a drogon Redis client or write execCommandAsync / subscription / coroutine calls; generates config.json fragments and runtime usage code.
 license: MIT
 ---
 
 # drogon-gen-redis-config
 
-生成 drogon 项目的 Redis 配置（`config.json` 片段）。
+Generates Redis configuration (`config.json` fragments) for drogon projects.
 
-## 使用场景
+## When to Use
 
-当需要配置 Redis 连接时，使用此技能快速生成符合 drogon 约定的 Redis 配置。
+Use this skill to quickly generate drogon-convention-compliant Redis configuration when you need to configure Redis connections.
 
-## 输入参数
+## Input Parameters
 
-- `name`: 客户端名称（默认 `default`）
-- `host`: Redis 主机地址（如 `127.0.0.1`）
-- `port`: Redis 端口（默认 6379）
-- `username`: 用户名（默认空，Redis 6.0+ ACL 支持）
-- `passwd`: 密码（默认空）
-- `db`: 数据库编号（默认 0）
-- `is_fast`: 是否使用快速模式（默认 `false`）
-- `connection_number`: 连接数（默认 1）
-- `timeout`: 超时时间（默认 `-1.0`，表示无超时）
+- `name`: client name (default `default`)
+- `host`: Redis host address (e.g. `127.0.0.1`)
+- `port`: Redis port (default 6379)
+- `username`: username (default empty; Redis 6.0+ ACL support)
+- `passwd`: password (default empty)
+- `db`: database number (default 0)
+- `is_fast`: whether to use fast mode (default `false`)
+- `connection_number`: connection count (default 1)
+- `timeout`: timeout (default `-1.0`, meaning no timeout)
 
-## 输出
+## Output
 
-生成 `config.json` 片段，包含正确的 `redis_clients` 配置。
+Generates a `config.json` fragment containing a correct `redis_clients` configuration.
 
-## 示例
+## Example
 
 ```
 /drogon-gen-redis-config host=127.0.0.1 port=6379 db=0
 ```
 
-生成 Redis 配置片段。
-## 参考文件
-详细实现指南见 `references/code-guide.md`（含参数验证、代码模板、禁止模式清单）。生成代码前先读取该文件。
+Generates a Redis configuration fragment.
+## Reference Files
+See `references/code-guide.md` for the detailed implementation guide (parameter validation, code templates, forbidden patterns). Read it before generating code.

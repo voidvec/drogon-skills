@@ -79,7 +79,7 @@ def test_session_start_outputs_valid_json_with_rules():
     ctx = data["hookSpecificOutput"]["additionalContext"]
     assert data["hookSpecificOutput"]["hookEventName"] == "SessionStart"
     # The injected context must be the CLAUDE.md rules, fully intact.
-    for marker in ("异步回调模型", "Trantor", "Skill 路由表", "drogon-gen-orm-crud"):
+    for marker in ("Async Callback Model", "Trantor", "Skill Routing Table", "drogon-gen-orm-crud"):
         assert marker in ctx, f"missing marker: {marker}"
     src = (REPO_ROOT / "CLAUDE.md").read_text(encoding="utf-8").strip()
     assert ctx.strip() == src, "injected context differs from CLAUDE.md"

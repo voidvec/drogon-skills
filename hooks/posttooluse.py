@@ -451,7 +451,7 @@ def scan_paths(paths, fmt: str = "human", strict: bool = False) -> int:
                 print(f"   - [{rule['rule_id']}] ({rule['severity']}) {msg}")
         total = sum(len(x["violations"]) for x in findings)
         if total:
-            print(f"\n共 {total} 处违规(文件 {len(findings)} 个);修复后重跑,或 CI 用 --strict 拦截")
+            print(f"\n{total} violation(s) across {len(findings)} file(s); fix and rerun, or block in CI with --strict")
     return 1 if (strict and findings) else 0
 
 

@@ -1,35 +1,35 @@
 ---
 name: drogon-gen-coroutine-handler
-description: 需要编写 drogon 协程 handler / 协程中间件 / 协程 ORM 调用时，生成 Task/AsyncTask 正确用法（裸 handler 参数按值传递）。
+description: Use when you need to write drogon coroutine handlers / coroutine middleware / coroutine ORM calls; generates correct Task/AsyncTask usage (bare handler params passed by value).
 license: MIT
 ---
 
 # drogon-gen-coroutine-handler
 
-生成 drogon 协程代码：handler、协程中间件（`HttpCoroMiddleware`）、协程 ORM/Redis/HttpClient 调用。
+Generates drogon coroutine code: handlers, coroutine middleware (`HttpCoroMiddleware`), coroutine ORM/Redis/HttpClient calls.
 
-## 使用场景
+## When to use
 
-当项目已启用协程（`USE_COROUTINE=ON`）且需编写异步 handler / 中间件时使用。
+Use when the project has coroutines enabled (`USE_COROUTINE=ON`) and you need to write async handlers / middleware.
 
-## 输入参数
+## Input parameters
 
 - `kind`: `handler` / `middleware` / `orm_call` / `http_call`
-- `return_type`: handler 的返回类型（`Task<HttpResponsePtr>` / `AsyncTask`），仅 `kind=handler` 时有效
-- `class_name`: 类名（仅 `kind=middleware`）
+- `return_type`: handler return type (`Task<HttpResponsePtr>` / `AsyncTask`), only valid when `kind=handler`
+- `class_name`: class name (only for `kind=middleware`)
 
-## 输出
+## Output
 
-1. 协程代码（正确的返回类型、`co_await`、try/catch 兜底）
-2. **参数按值传递**（裸 handler）或可引用（协程中间件，框架已拷贝）
-3. AsyncTask 的 try/catch 提醒（否则未处理异常 `std::terminate`）
+1. Coroutine code (correct return type, `co_await`, try/catch fallback)
+2. **Params passed by value** (bare handler) or by reference allowed (coroutine middleware; the framework already copies)
+3. Reminder that `AsyncTask` needs try/catch (otherwise an unhandled exception calls `std::terminate`)
 
-## 示例
+## Example
 
 ```
 /drogon-gen-coroutine-handler kind=handler return_type=Task<HttpResponsePtr>
 /drogon-gen-coroutine-handler kind=middleware class_name=AuthMiddleware
 ```
 
-## 参考文件
-详细实现指南见 `references/code-guide.md`（含返回类型对照、参数生命周期对照、代码模板、禁止模式）。生成代码前先读取该文件。
+## Reference
+See `references/code-guide.md` for the detailed implementation guide (return type comparison, parameter lifetime comparison, code templates, Forbidden Patterns). Read it before generating code.
