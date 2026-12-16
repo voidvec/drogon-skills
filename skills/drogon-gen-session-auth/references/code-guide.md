@@ -7,9 +7,9 @@ Extract from user input:
 - `auth_mode`: `login` / `logout` / `check` (required)
 - `user_field`: session key for user id (optional, default `userId`)
 
-## 禁止模式清单
+## Forbidden Patterns
 
-- `session->operator[](key)` — Session.h 里**根本没有 `operator[]`**，这样写编译不过（不是"能跑但危险"）。这个误解的来源是 `HttpViewData`：它才有 `std::any &operator[]`（HttpViewData.h:130），Session 没有。读用 `getOptional<T>()`/`get<T>()`，写用 `modify<T>()`。
+- `session->operator[](key)` — **Session has no `operator[]` at all** in Session.h; this does not compile (it is not "runs but is dangerous"). The source of this misconception is `HttpViewData`: that class does have `std::any &operator[]` (HttpViewData.h:130), Session does not. Reading uses `getOptional<T>()`/`get<T>()`, writing uses `modify<T>()`.
 - Calling `req->session()` without `app().enableSession(...)` first — undefined.
 - Writing session **after** `callback(resp)` — cookie won't be set on current response.
 - Storing large blobs (file bytes, big JSON) in session — session is in-memory (`CacheMap`, SessionManager.cc:50).
@@ -39,7 +39,7 @@ app().registerHandler("/login",
         auto user = req->getParameter("user");
         auto passwd = req->getParameter("passwd");
         if (checkCredentials(user, passwd)) {
-            req->session()->insert("userId", userId);          // M.3 typed insert（userId 须为 std::string，与 check 模板的读侧类型一致）
+            req->session()->insert("userId", userId);          // M.3 typed insert (userId must be std::string, matching the check template's read-side type)
             req->session()->changeSessionIdToClient();          // M.4 anti-fixation
             auto resp = HttpResponse::newHttpResponse();
             resp->setBody("ok");
@@ -73,7 +73,7 @@ app().registerHandler("/logout",
 app().registerHandler("/profile",
     [](const HttpRequestPtr &req,
        std::function<void(const HttpResponsePtr &)> &&callback) {
-        // 读的是 login 写进去的那个 key，类型也必须与写入时的静态类型一致
+        // reads the key written by login; the static type must also match the write-time type
         auto userId = req->session()->getOptional<std::string>("userId");
         if (!userId) {
             auto resp = HttpResponse::newHttpResponse();
@@ -96,11 +96,11 @@ app().enableSession(1200)   // M.1 — required before any req->session() works
     .run();
 ```
 
-## Cookie 安全（v1.9.13 源码核对）
+## Cookie security (source-checked against v1.9.13)
 
-### Cookie 构造与 addCookie 重载
+### Cookie construction and the addCookie overloads
 
-`Cookie` 构造签名是 `Cookie(std::string key, std::string value)`（`Cookie.h:39-42`，还有 `Cookie() = default`）。`HttpResponse::addCookie` 有三个重载（`HttpResponse.h:272-277`）：
+The `Cookie` constructor signature is `Cookie(std::string key, std::string value)` (`Cookie.h:39-42`, plus `Cookie() = default`). `HttpResponse::addCookie` has three overloads (`HttpResponse.h:272-277`):
 
 ```cpp
 virtual void addCookie(const std::string &key,
@@ -109,79 +109,79 @@ virtual void addCookie(const Cookie &cookie) = 0;                            // 
 virtual void addCookie(Cookie &&cookie) = 0;                                 // :277
 ```
 
-**禁止手工拼 Set-Cookie 字符串**（`resp->addHeader("Set-Cookie", "k=v; Path=/; ...")`）：
-- 值里的 `;`、`,`、空格、非 ASCII 字节不会按 RFC 6265 转义，产生格式错误的 cookie；
-- 多属性拼接顺序/大小写易错，`Cookie::cookieString()`（`Cookie.h:174`，实现 `Cookie.cc`）已处理各属性的空格/分号序列化。
-- 同一响应要发多个 cookie 时，**必须**分别 `addCookie(Cookie)`，**禁止**拼接成一个 header。
-- 两参 `addCookie(key, value)` 只适合无属性的临时 cookie；带安全属性的登录态 cookie **必须**用 `Cookie` 对象三参形式。
+**Never hand-assemble Set-Cookie strings** (`resp->addHeader("Set-Cookie", "k=v; Path=/; ...")`):
+- `;`, `,`, spaces and non-ASCII bytes in the value are not escaped per RFC 6265, producing malformed cookies;
+- attribute concatenation order/case is error-prone; `Cookie::cookieString()` (`Cookie.h:174`, implemented in `Cookie.cc`) already handles the space/semicolon serialization of each attribute.
+- When one response must send multiple cookies, **always** call `addCookie(Cookie)` separately; **never** merge them into one header.
+- The two-arg `addCookie(key, value)` is only fit for attribute-less temporary cookies; login-state cookies carrying security attributes **must** use the `Cookie` object three-arg form.
 
-### 属性设置器与默认值（源码核对）
+### Attribute setters and defaults (source-checked)
 
-| 方法 | 签名 | 默认值（成员初始化） | Source |
+| Method | Signature | Default (member initializer) | Source |
 |------|------|---------------------|--------|
-| setHttpOnly | `void setHttpOnly(bool only)` | **`httpOnly_{true}` — 默认即 HttpOnly** | Cookie.h:66, :418 |
+| setHttpOnly | `void setHttpOnly(bool only)` | **`httpOnly_{true}` — HttpOnly by default** | Cookie.h:66, :418 |
 | setSecure | `void setSecure(bool secure)` | `secure_{false}` | Cookie.h:74, :419 |
 | setSameSite | `void setSameSite(SameSite sameSite)` | `sameSite_{SameSite::kNull}` | Cookie.h:154, :426 |
 | setPartitioned | `void setPartitioned(bool partitioned)` | `partitioned_{false}` | Cookie.h:162, :420 |
-| setMaxAge | `void setMaxAge(int value)` | `maxAge_{}`（nullopt，不输出 Max-Age） | Cookie.h:146, :425 |
-| setExpiresDate | `void setExpiresDate(const trantor::Date &date)` | `expiresDate_` = int64 最大值（不过期） | Cookie.h:58, :417 |
-| setPath | `void setPath(const std::string &)` / `void setPath(std::string &&)` | 空 | Cookie.h:98/:106 |
-| setDomain | `void setDomain(const std::string &)` / `void setDomain(std::string &&)` | 空 | Cookie.h:82/:90 |
+| setMaxAge | `void setMaxAge(int value)` | `maxAge_{}` (nullopt, no Max-Age emitted) | Cookie.h:146, :425 |
+| setExpiresDate | `void setExpiresDate(const trantor::Date &date)` | `expiresDate_` = int64 max (never expires) | Cookie.h:58, :417 |
+| setPath | `void setPath(const std::string &)` / `void setPath(std::string &&)` | empty | Cookie.h:98/:106 |
+| setDomain | `void setDomain(const std::string &)` / `void setDomain(std::string &&)` | empty | Cookie.h:82/:90 |
 
-注意：过期方法名是 **`setExpiresDate`**（接 `trantor::Date`），没有 `setExpires`。
+Note: the expiration method is **`setExpiresDate`** (takes `trantor::Date`); there is no `setExpires`.
 
-### SameSite 枚举与 Secure 联动（源码行为）
+### SameSite enum and Secure interplay (source behavior)
 
 ```cpp
 enum class SameSite { kNull, kLax, kStrict, kNone };   // Cookie.h:45-51
 ```
 
-三条源码级联动，生成代码时直接依赖：
-1. **`SameSite=None` 序列化时自动追加 `Secure`**（`Cookie.cc:60-64`，注释原意 "Cookies with SameSite=None must now also specify the Secure"）——现代浏览器拒绝不带 Secure 的 None。
-2. **`setPartitioned(true)` 自动 `setSecure(true)`**（`Cookie.h:162-169`，CHIPS 分区 cookie 必须 Secure）。
-3. `Secure` 属性输出条件：`secure_ && sameSite_ != kNone`，或 `partitioned_`（`Cookie.cc:72-74`）。
-4. 字符串转枚举用 `Cookie::convertString2SameSite("Lax")`（大小写不敏感，`Cookie.h:376-393`）——`config.json` 的 `app.session_same_site` 就走它（`"Null"`/`"Lax"`/`"Strict"`/`"None"`，`ConfigLoader.cc:270-274`）。
+Three source-level interactions, relied on directly when generating code:
+1. **`SameSite=None` automatically appends `Secure` on serialization** (`Cookie.cc:60-64`, comment intent "Cookies with SameSite=None must now also specify the Secure") — modern browsers reject None without Secure.
+2. **`setPartitioned(true)` automatically `setSecure(true)`** (`Cookie.h:162-169`; CHIPS partitioned cookies must be Secure).
+3. `Secure` attribute output condition: `secure_ && sameSite_ != kNone`, or `partitioned_` (`Cookie.cc:72-74`).
+4. String-to-enum conversion uses `Cookie::convertString2SameSite("Lax")` (case-insensitive, `Cookie.h:376-393`) — the `app.session_same_site` key in `config.json` goes through it (`"Null"`/`"Lax"`/`"Strict"`/`"None"`, `ConfigLoader.cc:270-274`).
 
-纪律：
-- 公网登录态 cookie **必须** `setSecure(true)`（仅 HTTPS 发送）+ `setSameSite(kLax)`（防 CSRF 的默认平衡）；跨站 iframe 场景才用 `kNone`（自动带 Secure）。
-- `setHttpOnly(false)` 是**收紧为放宽**的操作——只有明确需要 JS 读 cookie（如前端自读非敏感标识）才关，登录态**禁止**关。
-- `kStrict` 会断开从外部链接跳入的登录态携带，一般仅超敏感后台使用。
+Discipline:
+- Public-internet login-state cookies **must** use `setSecure(true)` (sent over HTTPS only) + `setSameSite(kLax)` (the default balance against CSRF); use `kNone` only for cross-site iframe scenarios (Secure is added automatically).
+- `setHttpOnly(false)` is a hardening-to-loosening move — turn it off only when JS genuinely needs to read the cookie (e.g. the frontend reading its own non-sensitive marker); for login state, turning it off is **forbidden**.
+- `kStrict` breaks login-state carrying when arriving from external links; generally reserved for ultra-sensitive backends.
 
-### 登录态 cookie 完整模板（Secure + HttpOnly + SameSite=Lax + MaxAge）
+### Complete login-state cookie template (Secure + HttpOnly + SameSite=Lax + MaxAge)
 
 ```cpp
 #include <drogon/Cookie.h>
 #include <drogon/HttpResponse.h>
 
-// 登录成功后（session 写入、changeSessionIdToClient 之后，callback 之前）：
+// after successful login (after session writes and changeSessionIdToClient, before callback):
 drogon::Cookie cookie("remember_token", token);
-cookie.setHttpOnly(true);                  // 默认即 true，显式写出表意
-cookie.setSecure(true);                    // 仅 HTTPS 发送
+cookie.setHttpOnly(true);                  // true by default; written explicitly for clarity
+cookie.setSecure(true);                    // sent over HTTPS only
 cookie.setSameSite(drogon::Cookie::SameSite::kLax);
-cookie.setMaxAge(7 * 24 * 3600);           // 7 天
+cookie.setMaxAge(7 * 24 * 3600);           // 7 days
 cookie.setPath("/");
-// cookie.setDomain("example.com");        // 仅跨子域共享时设置
-resp->addCookie(std::move(cookie));        // 右值重载，避免拷贝
+// cookie.setDomain("example.com");        // set only when sharing across subdomains
+resp->addCookie(std::move(cookie));        // rvalue overload, avoids a copy
 
-// 登出/失效：同 key、MaxAge=0（立即过期）+ 空/旧值
+// logout/invalidation: same key, MaxAge=0 (expires immediately) + empty/old value
 drogon::Cookie kill("remember_token", "");
-kill.setPath("/");                          // Path 必须与签发时一致才能覆盖
+kill.setPath("/");                          // Path must match issuance so the cookie gets overwritten
 kill.setMaxAge(0);
 resp->addCookie(std::move(kill));
 ```
 
-补充：
-- session cookie 本身的属性不手写——由启动链 `app().enableSession(timeout, sameSite, cookieKey, maxAge)`（`HttpAppFramework.h`；配置键 `app.session_same_site`/`session_cookie_key`/`session_max_age`，`ConfigLoader.cc:266-276`）控制。
-- cookie 值**禁止**放用户可控的原始输入（含 `\r\n`/`;` 的值经 cookieString 会产生 header 注入面）；需要放就先编码（base64/urlencode）。
+Notes:
+- The session cookie's own attributes are not hand-written — they are controlled by the startup chain `app().enableSession(timeout, sameSite, cookieKey, maxAge)` (`HttpAppFramework.h`; config keys `app.session_same_site`/`session_cookie_key`/`session_max_age`, `ConfigLoader.cc:266-276`).
+- **Never** put user-controlled raw input in a cookie value (a value containing `\r\n`/`;` creates a header-injection surface via cookieString); if you must include one, encode first (base64/urlencode).
 
 ## Key rules
 
-1. Use `getOptional<T>` / `modify<T>` — never `operator[]`（Session 里根本没有这个成员，写它是编译错误）。读写必须成对：同一个 key + 同一个静态类型。`getOptional<T>` 遇到 key 不存在或 `typeid(T) != it->second.type()` 时只打 `LOG_ERROR << "Bad type"` 并返回 `std::nullopt`（`Session.h:78-92`），**不抛异常**——所以"读不到就是没登录"这类判断必须用 `if (!opt)`，用 `value_or(...)` 静默兜底会把写错的 key 一路当成未登录。
+1. Use `getOptional<T>` / `modify<T>` — never `operator[]` (Session has no `operator[]` at all; writing it is a compile error). Reads and writes must be paired: same key + same static type. When the key does not exist or `typeid(T) != it->second.type()`, `getOptional<T>` only logs `LOG_ERROR << "Bad type"` and returns `std::nullopt` (`Session.h:78-92`), **no exception is thrown** — so a judgment like "cannot read it means not logged in" must use `if (!opt)`; a silent `value_or(...)` fallback would carry a mistyped key all the way through as not-logged-in.
 2. Call `changeSessionIdToClient()` after successful login.
 3. Finish all session writes **before** `callback(resp)`.
 4. `enableSession` must be in the startup chain.
-5. Set-Cookie 一律走 `addCookie(Cookie)`，**禁止**手工拼 Set-Cookie 字符串。
-6. 登录态 cookie 模板：`Secure + HttpOnly + SameSite=Lax + MaxAge`；`SameSite::kNone` 自动带 Secure（源码行为），`setPartitioned(true)` 自动带 Secure。
+5. Set-Cookie always goes through `addCookie(Cookie)`; hand-assembling Set-Cookie strings is **forbidden**.
+6. Login-state cookie template: `Secure + HttpOnly + SameSite=Lax + MaxAge`; `SameSite::kNone` automatically carries Secure (source behavior), `setPartitioned(true)` automatically carries Secure.
 
 ## Error handling
 

@@ -1,37 +1,37 @@
 ---
 name: drogon-gen-test
-description: 需要为 drogon 项目编写 DROGON_TEST 测试（异步回调断言、数据库测试、自定义 main 与端口隔离）时生成用例。
+description: Use when you need to write DROGON_TEST tests for drogon projects (async callback assertions, database tests, custom main, and port isolation).
 license: MIT
 ---
 
 # drogon-gen-test
 
-生成 drogon DROGON_TEST 测试用例。
+Generate drogon DROGON_TEST test cases.
 
-## 使用场景
+## Use cases
 
-当需要为 drogon 应用编写测试用例时，使用此技能快速生成符合 drogon 测试框架约定的测试代码。
+When you need to write test cases for a drogon application, use this skill to quickly generate test code that follows the drogon testing framework conventions.
 
-## 输入参数
+## Input parameters
 
 - `test_name`: Test name
 - `test_type`: Test type (`unit`, `integration`, `async_db`)
 - `assertions`: Assertion description (e.g. `status=200, body contains "success"`)
 
-## 输出
+## Output
 
-1. `DROGON_TEST(TestName)` 测试用例
-2. 合适的断言（`CHECK` vs `REQUIRE` vs `MANDATE`）
-3. 异步测试模式（若需要）
-4. 测试数据准备和清理代码
+1. A `DROGON_TEST(TestName)` test case
+2. Appropriate assertions (`CHECK` vs `REQUIRE` vs `MANDATE`)
+3. Async test patterns (if needed)
+4. Test data setup and cleanup code
 
-## 示例
+## Examples
 
 ```
 /drogon-gen-test test_name=UserLogin test_type=integration assertions="status=200, body contains token"
 ```
 
-生成用户登录集成测试。
+Generates a user login integration test.
 
-## 参考文件
-详细实现指南见 `references/code-guide.md`（含参数验证、代码模板、禁止模式清单）。生成代码前先读取该文件。
+## Reference files
+See `references/code-guide.md` for the detailed implementation guide (covering parameter validation, code templates, and the Forbidden Patterns). Read it before generating code.

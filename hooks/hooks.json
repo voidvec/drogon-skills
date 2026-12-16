@@ -1,5 +1,5 @@
 {
-  "description": "Drogon 插件钩子:会话开始注入规则层;编辑后扫描 drogon API 误用。",
+  "description": "Drogon plugin hooks: inject the rules layer at session start; scan for drogon API misuse after edits.",
   "hooks": {
     "SessionStart": [
       {

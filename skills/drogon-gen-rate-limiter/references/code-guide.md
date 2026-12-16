@@ -1,12 +1,12 @@
-# drogon-gen-rate-limiter 实现指南
-所有 API/字段均对照 drogon v1.9.13 源码核对（RateLimiter.h、plugins/Hodor.h、lib/src/Hodor.cc），生产实践取自 authforge 与 pay-plugin。
+# drogon-gen-rate-limiter Implementation Guide
+All APIs/fields were verified against the drogon v1.9.13 source (RateLimiter.h, plugins/Hodor.h, lib/src/Hodor.cc); production practice is drawn from authforge and pay-plugin.
 
-## 1. 参数验证与方案选型
-- `capacity` 缺省或为 0 → 报错（0 在 Hodor 里表示"不限制"，Hodor.cc:9）；`time_unit` 须为正整数秒（Hodor.cc:71）。`scope=user` 且以会话为键 → 必须先 `app().enableSession(...)`（HttpAppFramework.h:887）；Hodor 无内建会话限流，用户维度靠 `setUserIdGetter` 取 id（Hodor.h:99-103）。
-- `multi_instance=true` → 直接走方案C：内存限流在多实例下各算各的。选型：**方案A Hodor**——配置即可用、全局生效、分层配额（默认推荐）；**方案B 编程式**——局部限流、自定义键、与 Filter 串联；**方案C Redis**——多实例全局限数。
+## 1. Parameter validation and approach selection
+- Missing or zero `capacity` → error (in Hodor, 0 means "unlimited", Hodor.cc:9); `time_unit` must be a positive integer number of seconds (Hodor.cc:71). `scope=user` keyed by session → you must call `app().enableSession(...)` first (HttpAppFramework.h:887); Hodor has no built-in session-based rate limiting — the user dimension relies on `setUserIdGetter` to obtain the id (Hodor.h:99-103).
+- `multi_instance=true` → go straight to Option C: with in-memory limiting, each instance counts independently under multi-instance deployment. Selection guide: **Option A, Hodor** — configuration only, globally effective, tiered quotas (default recommendation); **Option B, programmatic** — local rate limiting, custom keys, chainable with Filters; **Option C, Redis** — global limits across multi-instance deployments.
 
-## 2. 方案A：Hodor 插件（推荐默认）
-何时选我：全站或按路由前缀限流，不想写代码（authforge/pay-plugin 均此用法）。config.json 的 `plugins` 数组完整写法（字段逐个对照 Hodor.cc）：
+## 2. Option A: the Hodor plugin (recommended default)
+When to choose it: site-wide or per-route-prefix rate limiting without writing code (both authforge and pay-plugin use it this way). Full form of the `plugins` array entry in config.json (each field checked against Hodor.cc):
 
 ```json
 {
@@ -28,37 +28,37 @@
 }
 ```
 
-| 字段 | 含义/取值 | 默认 | 源码 |
+| Field | Meaning/value | Default | Source |
 |---|---|---|---|
 | algorithm | "token_bucket"/"fixed_window"/"sliding_window" | "token_bucket" | Hodor.cc:69-70 |
-| urls | 路径正则数组；空=全部 URL | 空 | Hodor.cc:10-24 |
-| time_unit | 时间单元（秒） | 60 | Hodor.cc:71 |
-| capacity | 全局容量；0=不限 | 0 | Hodor.cc:9 |
-| ip_capacity | 单 IP 容量；0=不限 | 0 | Hodor.cc:43 |
-| user_capacity | 单用户容量；需 setUserIdGetter | 0 | Hodor.cc:54 |
-| use_real_ip_resolver | true 时 dependencies 须加 RealIpResolver | false | Hodor.cc:75 |
-| multi_threads | true 时内部自动包 SafeRateLimiter | true | Hodor.cc:73、28-41 |
-| rejection_message | 默认 429 纯文本响应体 | "Too many requests" | Hodor.cc:78-79 |
-| limiter_expire_time | IP/用户限流器过期秒数 | 600（下限 time_unit×3） | Hodor.cc:81-84 |
-| sub_limits | 子策略{urls,capacity,ip_capacity,user_capacity} | 空 | Hodor.cc:86-107 |
-| trust_ips | IP/CIDR 白名单，命中直接放行 | 空 | Hodor.cc:109-117、136-139 |
+| urls | array of path regexes; empty = all URLs | empty | Hodor.cc:10-24 |
+| time_unit | time unit (seconds) | 60 | Hodor.cc:71 |
+| capacity | global capacity; 0 = unlimited | 0 | Hodor.cc:9 |
+| ip_capacity | per-IP capacity; 0 = unlimited | 0 | Hodor.cc:43 |
+| user_capacity | per-user capacity; requires setUserIdGetter | 0 | Hodor.cc:54 |
+| use_real_ip_resolver | when true, RealIpResolver must be added to dependencies | false | Hodor.cc:75 |
+| multi_threads | when true, SafeRateLimiter is wrapped internally | true | Hodor.cc:73, 28-41 |
+| rejection_message | body of the default plain-text 429 response | "Too many requests" | Hodor.cc:78-79 |
+| limiter_expire_time | expiry in seconds for IP/user limiters | 600 (lower bound time_unit×3) | Hodor.cc:81-84 |
+| sub_limits | sub-policies {urls,capacity,ip_capacity,user_capacity} | empty | Hodor.cc:86-107 |
+| trust_ips | IP/CIDR allowlist; matches pass through directly | empty | Hodor.cc:109-117, 136-139 |
 
-**路径正则（源码核对）**：`urls` 各项用 `|` 拼成交替正则 `(a)|(b)`，对 `req->path()` 做 `std::regex_match` **全串匹配**（Hodor.cc:16-21、142）——故 `^/api` 不命中 `/api/x`，要写 `^/api/.*`，结尾 `$` 可省。`sub_limits` 每项 `urls` 须非空且至少一个容量>0，否则整项被 LOG_ERROR 跳过（Hodor.cc:91-104）；主策略先查、sub_limits 按序查，任一层超限即 429（Hodor.cc:233-247）。
+**Path regexes (source-verified)**: the `urls` entries are joined with `|` into an alternation regex `(a)|(b)` and matched against `req->path()` with `std::regex_match` as a **full-string match** (Hodor.cc:16-21, 142) — hence `^/api` does not match `/api/x`; write `^/api/.*`, and the trailing `$` may be omitted. Each `sub_limits` entry's `urls` must be non-empty with at least one capacity > 0, otherwise the whole entry is skipped with LOG_ERROR (Hodor.cc:91-104); the main policy is checked first, then sub_limits in order — exceeding any tier yields 429 (Hodor.cc:233-247).
 
-**自定义 429 响应（authforge 模式）**：默认拒绝响应是纯文本 + k429、无 CORS 头（Hodor.cc:76-80），浏览器只能看到跨域报错。生产做法：插件就绪后挂 `setRejectResponseFactory`，统一错误 envelope + 补 CORS 头：
+**Custom 429 response (the authforge pattern)**: the default rejection response is plain text + k429 with no CORS headers (Hodor.cc:76-80), so the browser only shows a cross-origin error. Production practice: once the plugin is ready, attach `setRejectResponseFactory` with a unified error envelope + CORS headers:
 
 ```cpp
-drogon::app().registerBeginningAdvice([]() {  // 插件构造完成后执行
+drogon::app().registerBeginningAdvice([]() {  // runs after the plugin is constructed
     try {
         drogon::app().getPlugin<drogon::plugin::Hodor>()->setRejectResponseFactory(
             [](const drogon::HttpRequestPtr &req) -> drogon::HttpResponsePtr {
-                Json::Value body;  // 统一错误 envelope
+                Json::Value body;  // unified error envelope
                 body["code"] = "VALIDATION_RATE_LIMITED";
                 body["request_id"] = req->getHeader("X-Request-Id");
                 auto resp = drogon::HttpResponse::newHttpJsonResponse(body);
                 resp->setStatusCode(drogon::k429TooManyRequests);
                 resp->addHeader("Retry-After", "60");
-                const auto &origin = req->getHeader("Origin");  // CORS 头保留
+                const auto &origin = req->getHeader("Origin");  // keep CORS headers
                 if (!origin.empty()) resp->addHeader("Access-Control-Allow-Origin", origin);
                 return resp;
             });
@@ -66,12 +66,12 @@ drogon::app().registerBeginningAdvice([]() {  // 插件构造完成后执行
 });
 ```
 
-注意：`user_capacity` 生效前提是启动后调过 `setUserIdGetter`，userId 为空该维度直接放行（Hodor.cc:184-189）——authforge 配了 user_capacity 却没设 getter，此维度实际不生效（真实踩坑）。
+Note: `user_capacity` only takes effect if `setUserIdGetter` was called after startup; when userId is empty, this dimension passes through directly (Hodor.cc:184-189) — authforge configured user_capacity without setting a getter, so this dimension was effectively inactive (a real-world pitfall).
 
-## 3. 方案B：编程式 RateLimiter
-何时选我：局部路由限流、用业务键（会话/租户）计数、或与其他 Filter 串联。枚举 `RateLimiterType::kFixedWindow / kSlidingWindow / kTokenBucket`（RateLimiter.h:10-15）；`newRateLimiter(type, capacity, timeUnit)` 默认 60 秒（RateLimiter.h:42-45）；判定 `isAllowed()`（RateLimiter.h:52）。
+## 3. Option B: programmatic RateLimiter
+When to choose it: rate limiting for local routes, counting with business keys (session/tenant), or chaining with other Filters. Enum `RateLimiterType::kFixedWindow / kSlidingWindow / kTokenBucket` (RateLimiter.h:10-15); `newRateLimiter(type, capacity, timeUnit)` defaults to 60 seconds (RateLimiter.h:42-45); check with `isAllowed()` (RateLimiter.h:52).
 
-**必须 SafeRateLimiter**：多 IO 线程下同一 limiter 会被多个事件循环线程并发调用，裸实现非线程安全；SafeRateLimiter 用 mutex 串行化（RateLimiter.h:56-74），Hodor 在 multi_threads=true 时同样这么包（Hodor.cc:28-41）。Filter 模板（按 IP 令牌桶，30 次/60 秒）：
+**SafeRateLimiter is mandatory**: with multiple IO threads, the same limiter is called concurrently by several event loop threads and the bare implementation is not thread-safe; SafeRateLimiter serializes access with a mutex (RateLimiter.h:56-74), and Hodor wraps it the same way when multi_threads=true (Hodor.cc:28-41). Filter template (per-IP token bucket, 30 requests per 60 seconds):
 
 ```cpp
 class RateLimitFilter : public drogon::HttpFilter<RateLimitFilter> {
@@ -82,20 +82,20 @@ class RateLimitFilter : public drogon::HttpFilter<RateLimitFilter> {
         drogon::RateLimiterPtr limiter;
         {
             std::lock_guard<std::mutex> lock(mutex_);
-            auto &slot = limiters_[ip];  // 生产需过期清理（Hodor 用 CacheMap，Hodor.cc:46-52）
-            if (!slot)                   // 必须 Safe 包装：跨事件循环线程共享
+            auto &slot = limiters_[ip];  // production needs expiry cleanup (Hodor uses CacheMap, Hodor.cc:46-52)
+            if (!slot)                   // must be Safe-wrapped: shared across event loop threads
                 slot = std::make_shared<drogon::SafeRateLimiter>(
                     drogon::RateLimiter::newRateLimiter(
                         drogon::RateLimiterType::kTokenBucket, 30,
                         std::chrono::seconds(60)));
             limiter = slot; }
-        if (limiter->isAllowed()) { fccb(); return; }  // 放行：继续过滤链
+        if (limiter->isAllowed()) { fccb(); return; }  // allow: continue the filter chain
         Json::Value body;  body["code"] = "RATE_LIMITED";
-        auto resp = drogon::HttpResponse::newHttpJsonResponse(body);  // 超限：429
+        auto resp = drogon::HttpResponse::newHttpJsonResponse(body);  // over limit: 429
         resp->setStatusCode(drogon::k429TooManyRequests);
-        const auto &origin = req->getHeader("Origin");  // 429 也带 CORS 头
+        const auto &origin = req->getHeader("Origin");  // 429 carries CORS headers too
         if (!origin.empty()) resp->addHeader("Access-Control-Allow-Origin", origin);
-        fcb(resp);                                      // 拒绝：恰好一次回调
+        fcb(resp);                                      // reject: exactly one callback
     }
   private:
     std::map<std::string, drogon::RateLimiterPtr> limiters_;
@@ -103,10 +103,10 @@ class RateLimitFilter : public drogon::HttpFilter<RateLimitFilter> {
 };
 ```
 
-per-loop 无锁模式（简述）：`IOThreadStorage<RateLimiterPtr>` 给每个 IO 线程一槽（按 `getThreadNum()+1` 分槽，须在 `setThreadNum` 后构造，IOThreadStorage.h:66-82），`init()` 为各槽建裸 limiter，doFilter 里 `getThreadData()->isAllowed()` 仅被本事件循环线程访问（IOThreadStorage.h:97-102）→ 无需 SafeRateLimiter、无锁；代价是总配额按线程数放大，容量要除以线程数。
+The per-loop lock-free pattern (briefly): `IOThreadStorage<RateLimiterPtr>` gives each IO thread one slot (slotted by `getThreadNum()+1`; must be constructed after `setThreadNum`, IOThreadStorage.h:66-82), `init()` builds a bare limiter for each slot, and `getThreadData()->isAllowed()` in doFilter is accessed only by this event loop's thread (IOThreadStorage.h:97-102) → no SafeRateLimiter, no locks; the trade-off is that total quota scales with thread count, so capacity must be divided by the thread count.
 
-## 4. 方案C：Redis 分布式限流（多实例部署）
-何时选我：多实例/多进程部署需要全局限数（INCR+EXPIRE 固定窗口）。回调签名：RedisClient.h:128、RedisResult.h:127、RedisException.h:67。
+## 4. Option C: Redis distributed rate limiting (multi-instance deployments)
+When to choose it: multi-instance/multi-process deployments that need a global limit (INCR+EXPIRE fixed window). Callback signatures: RedisClient.h:128, RedisResult.h:127, RedisException.h:67.
 
 ```cpp
 auto cb = std::make_shared<drogon::FilterCallback>(std::move(fcb));
@@ -114,27 +114,27 @@ auto ccb = std::make_shared<drogon::FilterChainCallback>(std::move(fccb));
 const std::string key = "rl:" + req->peerAddr().toIp();
 drogon::app().getRedisClient()->execCommandAsync(
     [cb, ccb, key](const drogon::nosql::RedisResult &r) {
-        if (r.asInteger() == 1)  // 窗口首个请求：补 EXPIRE 防键永存
+        if (r.asInteger() == 1)  // first request in the window: add EXPIRE so the key cannot live forever
             drogon::app().getRedisClient()->execCommandAsync(
                 [key](const drogon::nosql::RedisResult &) {},
                 [](const std::exception &e) { LOG_ERROR << e.what(); },
                 "expire %s %d", key.c_str(), 60);
-        if (r.asInteger() <= 100) { (*ccb)(); return; }  // 分支一：放行
+        if (r.asInteger() <= 100) { (*ccb)(); return; }  // branch one: allow
         auto resp = drogon::HttpResponse::newHttpResponse();
-        resp->setStatusCode(drogon::k429TooManyRequests); (*cb)(resp);  // 分支二：拒绝
+        resp->setStatusCode(drogon::k429TooManyRequests); (*cb)(resp);  // branch two: reject
     },
     [ccb](const std::exception &e) {
         LOG_ERROR << "redis limiter: " << e.what();
-        (*ccb)();  // 异常分支：显式 fail-open，不吞回调
+        (*ccb)();  // exception branch: explicit fail-open, never swallow the callback
     },
     "incr %s", key.c_str());
 ```
 
-双回调纪律：fcb/fccb 移交异步回调后，成功与异常**每个路径都恰好调用一次**二者之一——早返回后不得再调，异常分支必须显式降级（fail-open 或 429 fail-close），禁止吞掉不调。
+Dual-callback discipline: once fcb/fccb have been moved into the async callbacks, on success and on exception **every path invokes exactly one of the two, exactly once** — do not call again after an early return, the exception branch must degrade explicitly (fail-open or 429 fail-close), and swallowing without calling is forbidden.
 
-## 禁止模式清单
-1. 多个事件循环线程共享**非 SafeRateLimiter** 的 RateLimiterPtr——数据竞争；必须 Safe 包装（RateLimiter.h:56-74）或 per-loop 独享。
-2. Hodor 字段拼错（本版本真实字段仅上表 12 个）：实际键是 `trust_ips`（Hodor.cc:109），Hodor.cc:112 的报错文案误写成 trusted_ips、勿被误导；`per_ip_traffics`/`use_token_bucket`/`session_limit`/`remap_address` 不存在，属旧版或臆造；`algorithm` 拼错（如 "tokenBucket"）不报错、静默回落令牌桶（RateLimiter.h:17-24）；`time_unit` 是秒数整数，不是 "60s" 字符串。
-3. 限流 429 响应丢 CORS 头——浏览器把 429 报成跨域失败，前端读不到 body；在 setRejectResponseFactory/Filter 拒绝分支补 `Access-Control-Allow-Origin`（若全站已用 registerPreSendingAdvice 加 CORS，429 也会过该链，HttpServer.cc:801）。
-4. 会话维度限流忘 `app().enableSession(...)`（HttpAppFramework.h:887）——session 不生效，按 sessionId 的限流键全部退化。
-5. 静默失效两例：`user_capacity` 配了但没调 `setUserIdGetter`——该维度直接放行（Hodor.cc:184-189）；urls 正则未覆盖全路径（如 `^/api`）——regex_match 全串匹配不命中，限流不生效（Hodor.cc:142）。
+## Forbidden Patterns
+1. Multiple event loop threads sharing a RateLimiterPtr that is **not SafeRateLimiter** — data race; it must be Safe-wrapped (RateLimiter.h:56-74) or owned per-loop.
+2. Misspelled Hodor fields (this version has only the 12 real fields in the table above): the actual key is `trust_ips` (Hodor.cc:109); the error message at Hodor.cc:112 mistakenly says trusted_ips — do not be misled; `per_ip_traffics`/`use_token_bucket`/`session_limit`/`remap_address` do not exist — they are from old versions or invented; a misspelled `algorithm` (e.g. "tokenBucket") does not error and silently falls back to the token bucket (RateLimiter.h:17-24); `time_unit` is an integer number of seconds, not a "60s" string.
+3. Rate-limited 429 responses losing CORS headers — the browser reports the 429 as a cross-origin failure and the frontend cannot read the body; add `Access-Control-Allow-Origin` in the setRejectResponseFactory/Filter rejection branches (if site-wide CORS is already added via registerPreSendingAdvice, 429 responses also pass through that chain, HttpServer.cc:801).
+4. Session-dimension rate limiting forgetting `app().enableSession(...)` (HttpAppFramework.h:887) — the session is not active and all sessionId-based rate limit keys degrade.
+5. Two cases of silent no-ops: `user_capacity` configured but `setUserIdGetter` never called — that dimension passes through directly (Hodor.cc:184-189); urls regex not covering the full path (e.g. `^/api`) — the full-string regex_match does not match, so limiting never triggers (Hodor.cc:142).

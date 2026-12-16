@@ -1,38 +1,38 @@
 ---
 name: drogon-gen-stream
-description: 需要流式处理大文件上传/GB级上传/流式下载/chunked 响应时，生成基于 RequestStream 与 newAsyncStreamResponse 的流式 handler 代码。
+description: Use when streaming large uploads / GB-scale uploads / streaming downloads / chunked responses; generates streaming handler code based on RequestStream and newAsyncStreamResponse.
 license: MIT
 ---
 
 # drogon-gen-stream
 
-生成 drogon 流式请求与流式响应 handler 代码（大文件上传流式处理 + chunked 流式下载）。
+Generates drogon streaming request and streaming response handler code (streaming large-file upload + chunked streaming download).
 
-## 使用场景
+## When to use
 
-当上传体预估超过 10MB、达 GB 级或内存敏感，不能让 MultiPartParser 全量缓冲进内存时，或需要 chunked 流式响应/大文件下载时，使用此技能。普通小文件上传走 drogon-gen-file-upload。
+Use this skill when the upload body is expected to exceed 10MB, reach GB scale, or is memory-sensitive, so MultiPartParser must not buffer it fully into memory; or when you need a chunked streaming response / large-file download. For ordinary small-file uploads use drogon-gen-file-upload.
 
-## 输入参数
+## Input parameters
 
-- `direction`: 方向，`upload`（流式上传）/ `download`（流式下载），二选一或都要
-- `route`: 路由（如 `/stream_upload`）
-- `size_hint`: 预估大小（如 `"2G"`，用于 setClientMaxBodySize 提示，可选）
-- `multipart`: 上传是否为 multipart/form-data（默认 `true`）
-- `save_dir`: 落盘目录（上传方向，默认 `./uploads`，可选）
+- `direction`: direction, `upload` (streaming upload) / `download` (streaming download); one or both
+- `route`: route (e.g. `/stream_upload`)
+- `size_hint`: estimated size (e.g. `"2G"`, used for the setClientMaxBodySize hint, optional)
+- `multipart`: whether the upload is multipart/form-data (default `true`)
+- `save_dir`: directory to persist to disk (upload direction, default `./uploads`, optional)
 
-## 输出
+## Output
 
-1. 上传方向：`RequestStreamPtr` 判空 + `newMultipartReader`/`newReader` 三回调 handler，流式落盘不占内存
-2. 下载方向：`newAsyncStreamResponse`/`newStreamResponse` chunked 响应，分块发送
-3. 启动链 `enableRequestStream` + `setClientMaxBodySize` 提示
+1. Upload direction: `RequestStreamPtr` null-check + `newMultipartReader`/`newReader` three-callback handler, streaming to disk without occupying memory
+2. Download direction: `newAsyncStreamResponse`/`newStreamResponse` chunked response, sent in chunks
+3. Startup chain `enableRequestStream` + `setClientMaxBodySize` reminder
 
-## 示例
+## Example
 
 ```
 /drogon-gen-stream direction=upload route=/stream_upload size_hint=2G multipart=true
 /drogon-gen-stream direction=download route=/stream_download
 ```
 
-## 参考文件
+## Reference files
 
-详细实现指南见 `references/code-guide.md`（含 API 源码核对表、回调签名、背压策略、禁止模式清单、最小示例）。生成代码前先读取该文件。
+See `references/code-guide.md` for the detailed implementation guide (source-checked API table, callback signatures, backpressure strategy, Forbidden Patterns, minimal examples). Read it before generating code.

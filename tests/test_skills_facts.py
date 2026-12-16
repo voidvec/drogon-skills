@@ -37,15 +37,15 @@ FORBIDDEN = {
     "drogon::redis_client": "同上,Redis 无独立导出目标",
     "registerPathAdvice": "全树 0 命中,控制器注册走 pathRegistrator + initPathRouting()",
     "execCommand<": "RedisClient 无裸 execCommand 重载,只有 execCommandAsync/Sync/Coro",
-    "只接受一个字符串参数": "PATH_ADD(path, ...) 是变参宏(HttpSimpleController.h:27),此禁令会诱导删掉合法约束",
+    "accepts only one string argument": "PATH_ADD(path, ...) 是变参宏(HttpSimpleController.h:27),此禁令会诱导删掉合法约束",
     "`{param}` 模板引擎语法": "{id} 命名占位是 drogon 支持的写法(HttpControllersRouter.cc:346),禁用它等于禁掉正解",
-    "无消息大小上限配置": "v1.9.13 已有 setClientMaxWebSocketMessageSize(HttpAppFramework.h:1301),默认 128K",
+    "no message size limit configuration": "v1.9.13 已有 setClientMaxWebSocketMessageSize(HttpAppFramework.h:1301),默认 128K",
     "setWebSocketMaxMessageSize": "该名字不存在;真实 API 是 setClientMaxWebSocketMessageSize",
     "client->get(": "RedisClient 没有 get/set/lpush 这类命令方法,命令名只能作为字符串参数传入",
     "client->set(": "同上,RedisClient 无按命令命名的成员方法",
-    "抛异常进 catch 即触发回滚": "TransactionImpl 析构无条件 commit(TransactionImpl.cc:37-88),"
+    "throwing an exception triggers rollback": "TransactionImpl 析构无条件 commit(TransactionImpl.cc:37-88),"
                              "照此写法半截失败的批量写会被提交进库",
-    "无法区分 HTTP 方法": "PATH_ADD 的变参位就是 HttpConstraint,simple 控制器可以限定方法"
+    "cannot distinguish HTTP methods": "PATH_ADD 的变参位就是 HttpConstraint,simple 控制器可以限定方法"
                        "(HttpControllersRouter.cc:193-225 processSimpleControllerParams)",
     "HttpRequestPtr(const HttpRequestPtr&)": "sync advice 回的是 HttpResponsePtr,"
                                          "返回请求指针的签名不存在(HttpAppFramework.h:356-358)",
@@ -53,20 +53,20 @@ FORBIDDEN = {
     "is valid for variable interpolation only": "同上:单值 {% key %} 走的是表达式而非键查找",
     "must be exactly a single space": "[[ ]] 的键名解析是跳前导空格后截到下一个空格"
                                    "(create_view.cc:155-164),方括号内并无'必须只有一个空格'的规则",
-    "递归扫描": "ParseAndAddDrogonTests 只读 target 的 SOURCES 属性"
+    "recursively scans": "ParseAndAddDrogonTests 只读 target 的 SOURCES 属性"
              "(cmake/ParseAndAddDrogonTests.cmake:74-79),不扫目录",
-    "自动注册为单独的测试目标": "它注册的是 ctest 条目(add_test),不是每宏一个可执行目标",
-    "默认 `Restful*Ctrl`": "class_name 的代码默认值是 \"/*\"(create_model.cc:1451),"
+    "as separate test targets": "它注册的是 ctest 条目(add_test),不是每宏一个可执行目标",
+    "defaults to `Restful*Ctrl`": "class_name 的代码默认值是 \"/*\"(create_model.cc:1451),"
                         "`Restful*Ctrl` 只是模板示例里的显式值",
-    "替换为表名": "`*` 替换的是模型类名 tableInfo[\"className\"](create_model.cc:1443-1456),不是表名",
+    "replaced with the table name": "`*` 替换的是模型类名 tableInfo[\"className\"](create_model.cc:1443-1456),不是表名",
     "examples/pay-server": "drogon v1.9.13 的 examples/ 下没有 pay-server 目录(该目录共 15 个示例子目录,无此项),"
                            "把它写成 drogon 路径等于给出用户永远打不开的证据坐标",
     # —— 以下为补审组 E/F/G(余下 11 个技能)实证后的新增项 ——
-    "连接数（默认 10）": "db_clients 的 connection_number 默认是 1(ConfigLoader.cc:557 "
+    "connections (default 10)": "db_clients 的 connection_number 默认是 1(ConfigLoader.cc:557 "
                       "`client.get(\"connection_number\", 1)`),照'默认 10'理解会以为不写就有 10 条连接",
-    "connection_number` 必须为 1": "SQLite 并无此约束:DbClientImpl.cc:87-96 按 numberOfConnections_ 建 N 条连接,"
+    "`connection_number` must be 1": "SQLite 并无此约束:DbClientImpl.cc:87-96 按 numberOfConnections_ 建 N 条连接,"
                                    "只是 loops 被压成 1(:62-67)并由 SharedMutex 串行——说成'必须为 1'是把合法配置判成非法",
-    "连接失败时抛": "loadConfigFile 抛的 runtime_error 全是配置文件层面错误(ConfigLoader.cc:113/117/124/139/301),"
+    "throws when the connection fails": "loadConfigFile 抛的 runtime_error 全是配置文件层面错误(ConfigLoader.cc:113/117/124/139/301),"
                   "数据库连不上发生在运行期,try/catch 拦不到",
     "trantor::EventLoop::TimerId": "trantor 的 TimerId 是命名空间级别名 `using TimerId = uint64_t`"
                                    "(trantor/net/EventLoop.h:40),EventLoop 内没有嵌套别名,照抄即编译失败",
@@ -85,9 +85,9 @@ FORBIDDEN = {
 # 同一句措辞换个文件出现,很可能是另一条无害甚至正确的表述,所以这类 token 按
 # 目录限定作用域;API 名/配置键型 token 是硬事实,全扫描面一律禁止。
 FILE_SCOPE = {
-    "只接受一个字符串参数": ("skills/drogon-create-controller/",),
-    "递归扫描": ("skills/drogon-gen-test/",),
-    "连接失败时抛": ("skills/drogon-gen-db-config/",),
+    "accepts only one string argument": ("skills/drogon-create-controller/",),
+    "recursively scans": ("skills/drogon-gen-test/",),
+    "throws when the connection fails": ("skills/drogon-gen-db-config/",),
 }
 
 # (文件相对路径, 必须出现的正确表述) —— 防止"删掉错的"被当成"改对了"
@@ -105,7 +105,7 @@ REQUIRED = [
     ("skills/drogon-gen-redis-config/references/code-guide.md", "newTransactionCoro"),
     ("skills/drogon-gen-cmake/references/code-guide.md", "find_package(Drogon CONFIG REQUIRED)"),
     ("skills/drogon-gen-cmake/references/code-guide.md", "DrogonConfig.cmake.in:14-20"),
-    ("skills/drogon-gen-plugin/references/code-guide.md", "app().run()` 内部"),
+    ("skills/drogon-gen-plugin/references/code-guide.md", "inside `app().run()`"),
     ("skills/drogon-gen-advice/references/code-guide.md", "HttpResponsePtr(const HttpRequestPtr&)"),
     ("skills/drogon-gen-csp-view/references/code-guide.md", "create_view.cc:537-538"),
     ("skills/drogon-gen-csp-view/references/code-guide.md", "create_view.cc:155-164"),
@@ -119,26 +119,26 @@ REQUIRED = [
     ("skills/drogon-setup-config/references/code-guide.md", "ConfigLoader.cc:266"),
     ("skills/drogon-setup-config/references/code-guide.md", "bytesSize"),
     ("skills/drogon-gen-websocket/references/code-guide.md", "ConfigLoader.cc:487-491"),
-    ("skills/drogon-gen-session-auth/references/code-guide.md", "根本没有 `operator[]`"),
+    ("skills/drogon-gen-session-auth/references/code-guide.md", "no `operator[]` at all"),
     # —— 补审组 E/F/G ——
     ("skills/drogon-gen-db-config/references/code-guide.md", "ConfigLoader.cc:557"),
-    ("skills/drogon-gen-db-config/references/code-guide.md", "合法回落键"),
-    ("skills/drogon-gen-db-config/references/code-guide.md", "静默丢弃"),
-    ("skills/drogon-gen-db-config/references/code-guide.md", "配置文件层面"),
+    ("skills/drogon-gen-db-config/references/code-guide.md", "legitimate fallback key"),
+    ("skills/drogon-gen-db-config/references/code-guide.md", "silently discarded"),
+    ("skills/drogon-gen-db-config/references/code-guide.md", "configuration-file-level"),
     ("skills/drogon-gen-coroutine-handler/references/code-guide.md",
      'forwardCoro(req, "http://backend.example.com:8080")'),
     ("skills/drogon-gen-coroutine-handler/references/code-guide.md", "HttpRequestPtr req)"),
     ("skills/drogon-gen-session-auth/references/code-guide.md", 'getOptional<std::string>("userId")'),
     ("skills/drogon-gen-file-upload/references/code-guide.md", "&getFiles() const"),
     ("skills/drogon-gen-stream/references/code-guide.md", "trantor::TimerId"),
-    ("skills/drogon-gen-monitoring/references/code-guide.md", "不在源码核对范围内"),
+    ("skills/drogon-gen-monitoring/references/code-guide.md", "outside the source-verified scope"),
     # —— 交付前评审补漏:B7/B40 原先只写了"随 xxx 一并覆盖",实际没有任何 needle ——
     ("skills/drogon-setup-config/references/code-guide.md", "ConfigLoader.cc:43-106"),
-    ("skills/drogon-setup-config/references/code-guide.md", "数字白名单"),
-    ("skills/drogon-gen-websocket/references/code-guide.md", "数字白名单"),
+    ("skills/drogon-setup-config/references/code-guide.md", "digit whitelist"),
+    ("skills/drogon-gen-websocket/references/code-guide.md", "digit whitelist"),
     ("skills/drogon-gen-session-auth/references/code-guide.md", "const std::string &value) = 0;"),
-    ("skills/drogon-setup-config/SKILL.md", "drogon 自身默认 `DEBUG`"),
-    ("skills/drogon-setup-config/references/code-guide.md", "不是 drogon 的键名"),
+    ("skills/drogon-setup-config/SKILL.md", "drogon's own default `DEBUG`"),
+    ("skills/drogon-setup-config/references/code-guide.md", "not drogon key names"),
     # —— 补审组 H:jsoncpp 花括号构造(外部依赖,已取证) ——
     ("skills/drogon-gen-filter/references/code-guide.md", "no `initializer_list` constructor"),
     ("skills/drogon-gen-filter/references/code-guide.md", 'Json::Value body; body["k"] = "v";'),
@@ -306,11 +306,11 @@ def test_waiver_decoration_is_always_a_problem():
     unclosed = "这里没有 `client->get(` <!-- fact-guard-waived:client->get("
     assert _waiver_problems("README.md", unclosed), "未闭合标记没被抓出"
 
-    decoration = "本工具递归扫描目录 <!-- fact-guard-waived:递归扫描 -->"
+    decoration = "this tool recursively scans directories <!-- fact-guard-waived:recursively scans -->"
     assert _waiver_problems("README.md", decoration), "scope 外的装饰性豁免没被抓出"
 
     # ④正文里没有这个词,只把标记名贴了上去——剥掉标记后该行应该看不见 token
-    phantom = "本技能会注册测试 <!-- fact-guard-waived:递归扫描 -->"
+    phantom = "this skill registers tests <!-- fact-guard-waived:recursively scans -->"
     rel = "skills/drogon-gen-test/references/code-guide.md"
     assert _waiver_problems(rel, phantom), "豁免了正文里不存在的 token 却没被抓出(死分支)"
 

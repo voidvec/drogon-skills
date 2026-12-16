@@ -4,7 +4,7 @@
 
 Extract `advice_type` (required) from the 11 valid values listed in SKILL.md.
 
-## 禁止模式清单
+## Forbidden Patterns
 
 - Registering advice **inside a handler** — must be before `app().run()`.
 - Intercepting advice missing the callback call — exactly-once discipline: must call `AdviceCallback` OR `AdviceChainCallback` once; omitting → connection hangs, double-call → crash.
@@ -15,7 +15,7 @@ Extract `advice_type` (required) from the 11 valid values listed in SKILL.md.
 
 | Type | Register API | Callable signature | Intercepts | Lines |
 |------|--------------|--------------------|-----------|-------|
-| sync | `registerSyncAdvice` | **`HttpResponsePtr(const HttpRequestPtr&)`** | yes (非空响应即短路) | 356-358 |
+| sync | `registerSyncAdvice` | **`HttpResponsePtr(const HttpRequestPtr&)`** | yes (a non-empty response short-circuits) | 356-358 |
 | pre_routing (intercept) | `registerPreRoutingAdvice` | `void(req, AdviceCallback&&, AdviceChainCallback&&)` | yes | 367 |
 | pre_routing (observe) | `registerPreRoutingAdvice` | `void(const HttpRequestPtr&)` | no | 379 |
 | post_routing (intercept) | `registerPostRoutingAdvice` | 3-arg | yes | 389 |
@@ -59,15 +59,15 @@ app().registerPreRoutingAdvice([](const HttpRequestPtr &req,
 ### sync (short-circuit)
 
 ```cpp
-// 返回类型是 HttpResponsePtr，不是 HttpRequestPtr——写成后者编译不过
+// The return type is HttpResponsePtr, not HttpRequestPtr — writing the latter does not compile
 // (HttpAppFramework.h:356-358: std::function<HttpResponsePtr(const HttpRequestPtr&)>)
 app().registerSyncAdvice([](const HttpRequestPtr &req) -> HttpResponsePtr {
     if (shouldReject(req)) {
         auto resp = HttpResponse::newHttpResponse();
         resp->setStatusCode(k403Forbidden);
-        return resp;          // 非空 = 短路，直接把这个响应发给客户端
+        return resp;          // non-empty = short-circuit, sends this response straight to the client
     }
-    return nullptr;           // 空 = 继续走路由
+    return nullptr;           // empty = continue routing
 });
 ```
 

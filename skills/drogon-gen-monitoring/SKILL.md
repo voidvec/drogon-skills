@@ -1,37 +1,37 @@
 ---
 name: drogon-gen-monitoring
-description: 需要接入 Prometheus 指标/Counter/Gauge/Histogram/自定义业务监控时，生成 PromExporter 配置与指标采集代码。
+description: Use when you need Prometheus metrics integration (Counter/Gauge/Histogram or custom business monitoring); generates PromExporter configuration and metric collection code.
 license: MIT
 ---
 
 # drogon-gen-monitoring
 
-生成 drogon 的 Prometheus 监控接入代码（PromExporter 插件配置 + Counter/Gauge/Histogram 采集 + 热路径 atomic 补充）。
+Generate drogon Prometheus monitoring integration code (PromExporter plugin configuration + Counter/Gauge/Histogram collection + hot-path atomic supplements).
 
-## 使用场景
+## Use cases
 
-当需要为服务暴露 Prometheus 指标（请求计数、延迟分布、业务状态值），或为高频热路径增加轻量业务计数时，使用此技能生成已对照 drogon v1.9.13 源码核对的配置与代码。
+When you need to expose Prometheus metrics for a service (request counts, latency distributions, business state values), or add lightweight business counters on high-frequency hot paths, use this skill to generate configuration and code verified against the drogon v1.9.13 source.
 
-## 输入参数
+## Input parameters
 
-- `metrics`：指标定义，格式 `名称:类型`，多项逗号分隔（类型 counter/gauge/histogram）
-- `labels`：标签名列表（如 `method,path`，可选；延迟类建议 method,path）
-- `collect_point`：采集点，`middleware`（全局请求统计）/ `handler`（业务代码内）/ `advice`（PostHandling 钩子），默认 `handler`
-- `path`：指标暴露路径（默认 `/metrics`）
-- `hot_path`：高频热路径标记（`true` 时改用 atomic 计数器补充模式，可选）
+- `metrics`: metric definitions, format `name:type`, comma-separated for multiple entries (types counter/gauge/histogram)
+- `labels`: list of label names (e.g. `method,path`, optional; method,path recommended for latency metrics)
+- `collect_point`: collection point, `middleware` (global request statistics) / `handler` (inside business code) / `advice` (PostHandling hook), default `handler`
+- `path`: metric exposure path (default `/metrics`)
+- `hot_path`: high-frequency hot-path flag (when `true`, switches to the atomic counter supplement pattern, optional)
 
-## 输出
+## Output
 
-1. config.json 的 PromExporter 插件段（path + collectors 数组：name/help/type/labels）
-2. 采集代码：`getCollector<T>(名)->metric({标签值})->increment/set/observe` 完整调用链（含异常捕获与判空）
-3. 延迟采集中间件模板（官方 prometheus_example 的 PromStat 模式，含路由挂载）
-4. 高频路径 std::atomic 计数器 + Prometheus 文本导出的补充方案（pay-plugin 模式）
+1. The PromExporter plugin segment of config.json (path + collectors array: name/help/type/labels)
+2. Collection code: the complete `getCollector<T>(name)->metric({label values})->increment/set/observe` call chain (including exception handling and null checks)
+3. Latency-collection middleware template (the PromStat pattern from the official prometheus_example, including route mounting)
+4. Supplement for high-frequency paths: std::atomic counters + Prometheus text export (the pay-plugin pattern)
 
-## 示例
+## Examples
 
 ```
 /drogon-gen-monitoring metrics=http_requests_total:counter,http_request_duration_seconds:histogram labels=method,path collect_point=middleware
 ```
 
-## 参考文件
-详细实现指南见 `references/code-guide.md`（含指标选型、PromExporter 配置、采集模板、禁止模式清单、最小可运行示例）。生成代码前先读取该文件。
+## Reference files
+See `references/code-guide.md` for the detailed implementation guide (covering metric selection, PromExporter configuration, collection templates, the Forbidden Patterns, and a minimal runnable example). Read it before generating code.
