@@ -6,6 +6,15 @@
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-16
+
+### Changed — Rules & 22 skills fully in English (Refs #21) + English README layout cleanup
+
+- **Full English translation**: top-level rules (`docs/RULES.source.md` → `CLAUDE.md`/`AGENTS.md`/`GEMINI.md`/`rules/AGENTS.md`) and all 22 skills (44 files under `skills/`) switched to English, together with the generator's hard-coded copy, `.claude-plugin`/`.zcode-plugin`/`.codex-plugin` manifests and marketplace descriptions, `hooks/hooks.json` description, and the `posttooluse.py --scan` summary line; all generated artifacts regenerated. Code example fences stay byte-identical apart from translated comments — API names, key names, rule IDs, and the drogon v1.9.13 baseline conclusions unchanged (zero fact drift). Refs #21 (rules-injection token budget): the English slim-router rules layer keeps the full discipline + 22-skill routing table while trimming the session-start injection's token footprint.
+- **Guard sync with equal coverage**: the 11 FORBIDDEN wording tokens and 10 REQUIRED needles switched to English equivalents (33/46/3 canary counts unchanged); trigger-phrase pattern ("Use when…"), `## Forbidden Patterns` section names, and generated-artifact marker assertions updated in lockstep — coverage does not regress.
+- **English README layout cleanup**: the Companion Handbook `> [!TIP]` callout above `## Installation` was removed and replaced by a restrained `## Further Reading` section at the end of the English README (no Early Bird pricing, emoji, or WeChat reply instructions). `README.zh-CN.md` and `npm/README.zh-CN.md` are intentionally unchanged.
+- **Community & CI groundwork**: CODEOWNERS, a skill-proposal issue template, CONTRIBUTING environment requirements/onboarding path, and a CI gate summary job as the single required branch-protection check (guards against matrix job-name drift).
+
 ## [0.7.0] - 2026-12-04
 
 ### Changed — 项目改名 drogon-skills（仓库 + PyPI/npm 包名）
@@ -337,7 +346,8 @@ CI/发布修复版本。0.3.0 的 publish.yml 存在 YAML 解析错误,发布从
 - PostToolUse 钩子：编辑后自动扫描 drogon API 违规并告警
 - PyPI / npm 双发行包（CLI 安装器）、GitHub Actions（ci.yml / publish.yml）
 
-[Unreleased]: https://github.com/voidvec/drogon-skills/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/voidvec/drogon-skills/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/voidvec/drogon-skills/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/voidvec/drogon-skills/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/voidvec/drogon-skills/compare/v0.5.1...v0.6.0
 [0.5.1]: https://github.com/voidvec/drogon-skills/compare/v0.5.0...v0.5.1

@@ -1,6 +1,6 @@
 {
   "name": "drogon",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "Drogon C++ backend development rules and skills: write correct async code on the Drogon framework and avoid high-frequency callback/event-loop pitfalls. Works with Claude Code, ZCode, Codex, Cursor, VS Code (Copilot), Gemini CLI and other coding agents.",
   "author": {
     "name": "voidvec"
