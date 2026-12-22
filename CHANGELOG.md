@@ -6,16 +6,18 @@
 
 ## [Unreleased]
 
-### Added — 扫描器误报治理第一期（确定性机制，零概率压制）
+## [0.8.1] - 2026-12-22
 
-- **L0 静态目录剪枝**（`hooks/posttooluse.py`）：全树剪枝点目录（`.*`）、`worktrees`/`vendor`/`third_party`/`3rdparty`/`venv` 与 `cmake-build-*`；通用目录 `dist`/`out`/`target` 仅限扫描根一级（depth 0）剪枝以防误杀深层源码目录；显式文件参数与目录根自身永不被剪。
-- **`TEST.002` gtest 确定性门**：`Rule` 末位新增默认字段 `gate: str = ""`，仅 `TEST.002` 启用行首锚定门 `gtest-include`（`(?m)^\s*#\s*include\s*[<"][^<>"]*(?:gtest|gmock)/`）；hook 模式结合磁盘全文求值并在读盘失败时静默降级。
-- **声明式豁免面（`.drogonscan.json` + 行内标记）**：
-  - `.drogonscan.json` 支持顶层 `exclude`（整文件跳过 → `excluded_files`）与 `rules.<ID>.exclude`（单规则跳过、隔离同文件其余规则 → `rule_exclusions`）；使用 `fnmatch.fnmatchcase` + POSIX 路径归一化与 `/**` 前缀规范化；scan 模式 fail-closed（exit 2，`--format json` 输出合法 JSON 错误对象），hook 模式 fail-safe（忽略坏配置照常告警）。
-  - 行内标记 `drogon-scan-ignore: <RULE_ID>` 与 `drogon-scan-ignore-next-line: <RULE_ID>`（支持尾随理由说明，禁止裸标记与通配）；基于 `re.finditer` 逐匹配过滤并兼容跨行规则，防止首匹配被忽略掩盖同文件后续真违规；同步修复 `MultiEdit` 拼接由空格改 `'\n'.join`。
-- **行号化输出与可见计数**：human 输出新增 `line N` 与尾部 `suppressed by inline markers` / `excluded by config` 署名计数；JSON 输出向后兼容超集新增 `findings[].rules[].line` 及顶层 `suppressed` / `excluded_files` / `rule_exclusions`；`CPP.007` 提示补强非事件循环线程与行内标记指引。
-- **Antigravity 钩子同步**：`scripts/antigravity-hook.py` 接入共享入口 `scan_hook_snippet`，与 PostToolUse 保持一致的 gtest 门、行内标记和 `.drogonscan.json` 行为。
-- **回归测试矩阵**：`tests/test_posttooluse.py` 补齐 24 条第一期正反夹具用例（`#1–#23` + `CPP.007` 文案断言），全量规则正则与 severity 保持零改动。
+### Added — Phase 1 deterministic scanner false-positive governance (zero probabilistic suppression)
+
+- **L0 static directory pruning (`hooks/posttooluse.py`)**: prune dot-directories (`.*`), `worktrees`, `vendor`, `third_party`, `3rdparty`, `venv`, and `cmake-build-*` at any depth; prune generic build directories (`dist`, `out`, `target`) at scan root depth 0 only to avoid skipping deep source dirs such as `src/target/` or `src/out/`. Explicit file arguments and scan root directories are never pruned.
+- **Deterministic `TEST.002` GTest gate**: added trailing default `gate: str = ""` on `Rule`; enabled line-anchored `gtest-include` (`(?m)^\s*#\s*include\s*[<"][^<>"]*(?:gtest|gmock)/`) exclusively for `TEST.002`. Hook mode evaluates against full disk file (capped at 1 MiB) + new text with safe degradation.
+- **Declarative exemptions (`.drogonscan.json` + inline markers)**:
+  - `.drogonscan.json`: top-level `exclude` (whole-file skip -> `excluded_files`) and `rules.<ID>.exclude` (rule-only skip -> `rule_exclusions`, preserving all other rules on the file), using `fnmatch.fnmatchcase` with POSIX normalization and `/**` prefix handling. Scan mode is fail-closed (`exit 2`, valid JSON error on `--format json`); hook mode is fail-safe (ignores malformed config and keeps scanning).
+  - Inline markers: `drogon-scan-ignore: <RULE_ID>` and `drogon-scan-ignore-next-line: <RULE_ID>` with trailing reason support (`-- reason` / `(note)`), banning bare markers and wildcards. Uses `re.finditer` per-match filtering across multiline rules to prevent first-match short-circuit false negatives, and fixes `MultiEdit` join from space to `'\n'`.
+- **Line-numbered output & visible counters**: human output adds `line N` and footer suppression/exclusion counters; JSON output adds backward-compatible superset fields `findings[].rules[].line`, `suppressed`, `excluded_files`, and `rule_exclusions`. Enhanced `CPP.007` guidance for legitimate non-event-loop threads.
+- **Antigravity hook sync (`scripts/antigravity-hook.py`)**: switched to shared `scan_hook_snippet` entry point so blocking `PreToolUse` shares the gtest gate, inline markers, and `.drogonscan.json`.
+- **Regression matrix**: added 24 Phase 1 positive/negative fixture tests (`#1-#23` + `CPP.007` message) in `tests/test_posttooluse.py`; all existing rule regexes and severities remain unchanged.
 
 ## [0.8.0] - 2026-12-16
 
