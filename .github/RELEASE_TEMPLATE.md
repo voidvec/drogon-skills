@@ -2,30 +2,32 @@
 
 ## What's new
 
-本版本完成项目改名 **drogon-skills**（GitHub 仓库 + PyPI/npm 发行名 + CLI 命令），并把全部对外文案更新为多宿主口径。完整清单见仓库 `CHANGELOG.md` 的 0.7.0 小节。
+This release introduces **Phase 1 deterministic false-positive governance** for the Drogon API scanner (`drogon-skills scan` and editor hooks) with zero probabilistic suppression — all existing rule regexes and severities remain unchanged. See `CHANGELOG.md` `[0.8.1]` for full details.
 
-- **发布物改名**：PyPI `drogon-claude-plugin` → `drogon-skills`，npm 包名与 bin 同步改名，CLI 命令统一为 `drogon-skills`。迁移：`pipx uninstall drogon-claude-plugin && pipx install drogon-skills`（npm 同理换包名重装）；已安装的项目内产物不受影响，`verify` 兼容旧清单。
-- **仓库改名**：`voidvec/drogon-claude-plugin` → `voidvec/drogon-skills`，旧 URL 由 GitHub 301 重定向。
-- **bundle 清单改名**：`.drogon-plugin/` 内 `.drogon-claude-plugin-v2.json` → `.drogon-plugin-manifest.json`，`verify` 对旧清单兼容读取（新名优先、旧名兜底），`upgrade` 后自动切换。
-- **多宿主文案**：插件清单描述、双语 README 与 CLI docstring 统一为 16 宿主表述；修正 npm README 中「npm CLI 仅 Claude/ZCode bundle」的陈旧说明（npm CLI 与 PyPI CLI 宿主清单已完全一致）。
-- **保持不变**：插件 id `drogon`（`claude plugin install drogon`）、marketplace 名、模块名 `drogon_plugin`、安装目录 `.drogon-plugin/`。
+- **L0 static directory pruning**: automatically skips dot-directories (`.worktrees`, `.github`, `.idea`, etc.), `worktrees`, `vendor`, `third_party`, `3rdparty`, `venv`, and `cmake-build-*` at any depth, plus root-level `dist`/`out`/`target` only (protecting deep source dirs like `src/target/`). Explicit file/directory arguments are never pruned.
+- **Deterministic `TEST.002` GTest gate**: skips `ASSERT_*` warnings only when a line-anchored `#include <gtest/...>` or `gmock/...` directive is present (including full-disk evaluation in hook mode).
+- **Declarative exemptions with visible counts**:
+  - `.drogonscan.json` supports top-level `exclude` (whole-file skip) and `rules.<ID>.exclude` (rule-only skip, leaving all other rules active on the file), fail-closed in scan mode (`exit 2`) and fail-safe in hook mode.
+  - Inline markers `drogon-scan-ignore: <RULE_ID>` and `drogon-scan-ignore-next-line: <RULE_ID>` (with optional trailing reason, no bare markers or wildcards), filtered per-match via `re.finditer` so an ignored match never hides a later true violation.
+- **Line numbers & visibility counters**: human output shows `line N` and footer suppression/exclusion totals; JSON output adds backward-compatible `findings[].rules[].line`, `suppressed`, `excluded_files`, and `rule_exclusions`.
+- **Antigravity PreToolUse sync**: `scripts/antigravity-hook.py` now shares the same `scan_hook_snippet` engine entry point.
 
 ## Assets
 
 ### PyPI — `drogon-skills`
 
 ```bash
-pipx install drogon-skills   # 或 pip install
+pipx install drogon-skills   # or pip install
 drogon-skills install
 ```
 
-依赖内置资产（22 个技能 + 2 hooks + CLAUDE.md）。
+Ships with bundled assets (22 skills + 2 hooks + CLAUDE.md).
 
 ### npm — `drogon-skills`
 
 ```bash
 npx drogon-skills install
-# 或全局: npm i -g drogon-skills && drogon-skills install
+# or global: npm i -g drogon-skills && drogon-skills install
 ```
 
 ### Claude Code marketplace
@@ -37,5 +39,5 @@ claude plugin install drogon
 
 ## Checksums
 
-- `dist/drogon_skills-*.whl` / `.tar.gz`（本 Release 附件）
-- npm tarball 请见 npmjs.com 的 integrity 字段
+- `dist/drogon_skills-*.whl` / `.tar.gz` (attached to this Release)
+- npm tarball integrity hash available on npmjs.com
