@@ -12,28 +12,33 @@ Each PATH is a file or directory (walked recursively); only files whose
 category matches a violation list are reported. All paths must stay under
 the current working directory. --strict exits 1 when violations are found.
 
-Rule model (v0.4.0): every rule carries a stable ``rule_id`` plus ``severity``
-and a ``guide`` (the skill that documents the fix). ``--scan`` JSON output is a
-**backward-compatible superset**: the original ``findings[].violations`` (list of
-messages) and ``total`` are unchanged, and each finding additionally carries a
-``rules`` array with the structured metadata.
+Rule model (v0.4.0+): every rule carries a stable ``rule_id`` plus ``severity``,
+``guide`` (the skill that documents the fix), optional ``flags``, and optional
+``gate``. ``--scan`` JSON output is a **backward-compatible superset**: the
+original ``findings[].violations`` (list of messages) and ``total`` are
+unchanged, each finding carries ``rules`` with ``line`` (1-based), and top-level
+visibility counters ``suppressed``, ``excluded_files``, and ``rule_exclusions``
+record all declarative exemptions.
 """
+import fnmatch
 import json
 import os
 import re
 import sys
-from typing import List, NamedTuple, Optional
+from typing import Dict, List, NamedTuple, Optional, Set, Tuple
 
 # ---------------------------------------------------------------------------
 # Rule database.
 #
-# Every rule is a Rule(rule_id, severity, pattern, message, guide, flags):
+# Every rule is a Rule(rule_id, severity, pattern, message, guide, flags, gate):
 #   rule_id   stable identifier ("CPP.001") — referenced by tests, the
 #             consistency gate and the human/JSON output
 #   severity  "error" | "warning"
 #   guide     the skill that documents the fix (loaded on demand by the model)
 #   flags     defaults to 0 (case-sensitive). Only genuinely case-insensitive
 #             patterns (CSP tags) opt into re.IGNORECASE.
+#   gate      defaults to "". "!name" skips the rule when gate regex ``name``
+#             matches the file's full context (falsifiable premise exclusion).
 #
 # C++ identifiers (done(), ASSERT_*, createDbClient, ...) MUST stay
 # case-sensitive, otherwise isDone() / task.done are false positives
@@ -48,6 +53,14 @@ class Rule(NamedTuple):
     message: str
     guide: str
     flags: int = 0
+    gate: str = ""
+
+
+# Falsifiable premise gates (Phase 1: only gtest-include for TEST.002).
+# Must be anchored to line start so comments/strings never trigger a false negative.
+GATES: Dict[str, "re.Pattern"] = {
+    "gtest-include": re.compile(r'(?m)^\s*#\s*include\s*[<"][^<>"]*(?:gtest|gmock)/'),
+}
 
 
 # C++ source files (.h, .cc, .cpp, .cxx, .hpp)
@@ -90,7 +103,9 @@ CPP_RULES: List[Rule] = [
          r"|\w*(?:[Tt]imeout|TIMEOUT)\w*)\s*)?\)",
          "HttpClient synchronous sendRequest(req [, timeout]) has a deadlock assert and must NOT be "
          "called in the event-loop thread / handler. Use the async overload sendRequest(req, callback) "
-         "or sendRequestCoro() (HttpClient.h:133).",
+         "or sendRequestCoro() (HttpClient.h:133). Calling from your own non-event-loop thread "
+         "(test clients, standalone smoke mains) is legitimate — if so, append "
+         "`// drogon-scan-ignore: CPP.007` to the call line.",
          "drogon-gen-http-client"),
     # --- Session naked subscript ------------------------------------------
     # 回归(基线内事实错误 B3, v1.9.13):Session 类根本没有 operator[]
@@ -198,13 +213,14 @@ TEST_RULES: List[Rule] = [
     Rule("TEST.002", "error", r"\bASSERT_(EQ|NE|TRUE|FALSE|STREQ|STRNE|THROW|NO_THROW)\b",
          "ASSERT_* macros (gtest style) are not drogon test macros. "
          "Use CHECK(), REQUIRE(), MANDATE(), CHECK_THROWS(), etc. (drogon_test.h)",
-         "drogon-gen-test"),
+         "drogon-gen-test", gate="!gtest-include"),
     Rule("TEST.003", "error", r"\bcreateDbClient\b",
          "createDbClient() is deprecated. Use addDbClient() before test::run() instead.",
          "drogon-gen-test"),
 ]
 
 ALL_RULES: List[Rule] = CPP_RULES + CSP_RULES + CONFIG_RULES + TEST_RULES
+KNOWN_RULE_IDS = frozenset(r.rule_id for r in ALL_RULES)
 
 
 # ---------------------------------------------------------------------------
@@ -214,6 +230,38 @@ ALL_RULES: List[Rule] = CPP_RULES + CSP_RULES + CONFIG_RULES + TEST_RULES
 EXT_CSP = {'.csp'}
 EXT_CPP = {'.h', '.hh', '.hpp', '.hxx', '.cc', '.cpp', '.cxx', '.c', '.inc'}
 EXT_CONFIG = {'.json', '.yaml', '.yml'}
+
+# L0 static pruning (Phase 1): exact directory names + cmake-build-* prefix.
+# Generic names (dist/out/target) are pruned ONLY at scan root depth 0 so
+# source subdirectories like src/target/ or src/out/ are never silently skipped.
+_PRUNE_DIRS_ANY_DEPTH = frozenset({
+    "__pycache__", ".git", "node_modules", "build",
+    "worktrees", "vendor", "third_party", "3rdparty", "venv",
+})
+_PRUNE_DIRS_ROOT_ONLY = frozenset({"dist", "out", "target"})
+_PRUNE_PREFIXES = ("cmake-build-",)
+
+_INLINE_IGNORE_RE = re.compile(
+    r"drogon-scan-ignore(?P<next>-next-line)?\s*:\s*(?P<rest>.*)"
+)
+_RULE_ID_LIST_RE = re.compile(
+    r"^(?P<ids>[A-Z]+\.\d+(?:\s*,\s*[A-Z]+\.\d+)*)(?=$|[^A-Za-z0-9_.])"
+)
+
+_HOOK_DISK_MAX_BYTES = 1024 * 1024  # 1 MiB cap for hook full-file gate reads
+
+
+class ConfigError(ValueError):
+    """Raised when .drogonscan.json is malformed or violates schema."""
+
+
+class ScanConfig(NamedTuple):
+    exclude: List[str]
+    rule_excludes: Dict[str, List[str]]
+
+
+_EMPTY_CONFIG = ScanConfig([], {})
+
 
 def file_category(file_path: str) -> Optional[str]:
     """Return 'cpp', 'csp', 'config', 'test', or None based on file path."""
@@ -260,19 +308,96 @@ def _is_test_path(file_path: str, base: str) -> bool:
     )
 
 
-def scan_text(text: str, rules: List[Rule]) -> List[Rule]:
-    """Return the rules that match ``text`` (deduplicated by rule_id, in order)."""
-    hits: List[Rule] = []
-    seen = set()
+def _parse_inline_ignores(text: str) -> Tuple[Dict[int, Set[str]], Dict[int, Set[str]]]:
+    """Parse line-level inline ignore markers (1-based line numbers).
+
+    Returns ``(same_line_ignores, next_line_targets)`` where:
+    - ``same_line_ignores[line_no]`` holds rule_ids ignored on ``line_no``.
+    - ``next_line_targets[line_no]`` holds rule_ids ignored on ``line_no`` via
+      a ``drogon-scan-ignore-next-line:`` marker on ``line_no - 1``.
+    """
+    same_line: Dict[int, Set[str]] = {}
+    next_line_targets: Dict[int, Set[str]] = {}
+    for line_no, line in enumerate(text.splitlines(), start=1):
+        if "drogon-scan-ignore" not in line:
+            continue
+        for m in _INLINE_IGNORE_RE.finditer(line):
+            rest = m.group("rest")
+            id_m = _RULE_ID_LIST_RE.match(rest)
+            if not id_m:
+                continue
+            ids = {tok.strip() for tok in id_m.group("ids").split(",")}
+            if m.group("next"):
+                next_line_targets.setdefault(line_no + 1, set()).update(ids)
+            else:
+                same_line.setdefault(line_no, set()).update(ids)
+    return same_line, next_line_targets
+
+
+def _gate_blocks_rule(rule: Rule, gate_text: str) -> bool:
+    """Return True when ``rule.gate`` falsifies the rule's premise on ``gate_text``."""
+    if not rule.gate:
+        return False
+    if rule.gate.startswith("!"):
+        gate_re = GATES.get(rule.gate[1:])
+        if gate_re is not None and gate_re.search(gate_text) is not None:
+            return True
+    return False
+
+
+def scan_text_detailed(
+    text: str,
+    rules: List[Rule],
+    gate_text: Optional[str] = None,
+) -> Tuple[List[Tuple[Rule, int]], int]:
+    """Scan ``text`` with gates and per-match inline ignore filtering.
+
+    Returns ``(hits, suppressed_count)`` where ``hits`` is a deduplicated list
+    of ``(Rule, first_unsuppressed_1_based_line)`` in rule order.
+    """
+    gate_src = text if gate_text is None else gate_text
+    same_line, next_line_targets = _parse_inline_ignores(text)
+    has_ignores = bool(same_line or next_line_targets)
+
+    hits: List[Tuple[Rule, int]] = []
+    seen: Set[str] = set()
+    suppressed = 0
+
     for rule in rules:
+        if _gate_blocks_rule(rule, gate_src):
+            continue
         try:
-            matched = re.search(rule.pattern, text, rule.flags) is not None
+            matches = re.finditer(rule.pattern, text, rule.flags)
+            for m in matches:
+                start_line = text.count("\n", 0, m.start()) + 1
+                if has_ignores:
+                    end_pos = max(m.start(), m.end() - 1)
+                    end_line = text.count("\n", 0, end_pos) + 1
+                    is_suppressed = (
+                        any(
+                            rule.rule_id in same_line.get(ln, ())
+                            for ln in range(start_line, end_line + 1)
+                        )
+                        or rule.rule_id in next_line_targets.get(start_line, ())
+                        or rule.rule_id in next_line_targets.get(end_line, ())
+                    )
+                    if is_suppressed:
+                        suppressed += 1
+                        continue
+                if rule.rule_id not in seen:
+                    seen.add(rule.rule_id)
+                    hits.append((rule, start_line))
+                if not has_ignores:
+                    break
         except re.error:
             continue
-        if matched and rule.rule_id not in seen:
-            seen.add(rule.rule_id)
-            hits.append(rule)
-    return hits
+    return hits, suppressed
+
+
+def scan_text(text: str, rules: List[Rule]) -> List[Rule]:
+    """Return the rules that match ``text`` (deduplicated by rule_id, in order)."""
+    hits, _ = scan_text_detailed(text, rules)
+    return [r for r, _ in hits]
 
 
 def rules_for(category: str) -> List[Rule]:
@@ -305,12 +430,13 @@ def extract_new_text(tool_input: dict) -> Optional[str]:
     if isinstance(new_string, str) and new_string:
         return new_string
 
-    # MultiEdit tool: concatenate edits (non-dict entries are skipped, not fatal)
+    # MultiEdit tool: join edits with newline so inline ignore markers on one
+    # edit cannot bleed into the next edit on the same line.
     edits = tool_input.get('edits')
     if isinstance(edits, list):
         parts = [e.get('new_string', '') for e in edits
                  if isinstance(e, dict) and isinstance(e.get('new_string'), str)]
-        joined = ' '.join(p for p in parts if p)
+        joined = '\n'.join(p for p in parts if p)
         if joined:
             return joined
 
@@ -362,8 +488,120 @@ NON_FILE_TOOLS = frozenset({
 
 
 # ---------------------------------------------------------------------------
+# Declarative config (.drogonscan.json) & glob matching
+# ---------------------------------------------------------------------------
+
+
+def _norm_relpath(rel: str) -> str:
+    """Normalize a relative path to POSIX separators without leading './'."""
+    p = rel.replace("\\", "/")
+    while p.startswith("./"):
+        p = p[2:]
+    return "" if p == "." else p
+
+
+def _match_glob(rel_posix: str, pattern: str) -> bool:
+    """Case-sensitive POSIX glob matching via fnmatchcase with /** & ancestor support."""
+    pat = _norm_relpath(pattern)
+    if not pat:
+        return False
+    if fnmatch.fnmatchcase(rel_posix, pat):
+        return True
+
+    parts = rel_posix.split("/")
+    ancestors = ["/".join(parts[:i]) for i in range(1, len(parts))]
+
+    if pat.endswith("/**"):
+        prefix = pat[:-3]
+        if prefix:
+            if (
+                fnmatch.fnmatchcase(rel_posix, prefix)
+                or fnmatch.fnmatchcase(rel_posix, prefix + "/*")
+                or any(fnmatch.fnmatchcase(anc, prefix) for anc in ancestors)
+            ):
+                return True
+
+    return any(fnmatch.fnmatchcase(anc, pat) for anc in ancestors)
+
+
+def _validate_pattern_list(value, field_name: str) -> List[str]:
+    if not isinstance(value, list):
+        raise ConfigError(f"invalid .drogonscan.json: '{field_name}' must be a list of strings")
+    out: List[str] = []
+    for idx, item in enumerate(value):
+        if not isinstance(item, str) or not item.strip():
+            raise ConfigError(
+                f"invalid .drogonscan.json: '{field_name}[{idx}]' must be a non-empty string"
+            )
+        out.append(item)
+    return out
+
+
+def load_scan_config(cwd: str) -> ScanConfig:
+    """Load and strictly validate ``<cwd>/.drogonscan.json`` (raises ConfigError)."""
+    cfg_path = os.path.join(cwd, ".drogonscan.json")
+    if not os.path.lexists(cfg_path):
+        return _EMPTY_CONFIG
+    if _escapes_workspace(cfg_path, cwd):
+        raise ConfigError("invalid .drogonscan.json: config file escapes working directory")
+    try:
+        with open(cfg_path, encoding="utf-8") as fh:
+            raw = json.load(fh)
+    except (OSError, ValueError) as exc:
+        raise ConfigError(f"invalid .drogonscan.json: {exc}")
+
+    if not isinstance(raw, dict):
+        raise ConfigError("invalid .drogonscan.json: root must be a JSON object")
+
+    allowed_top = {"exclude", "rules"}
+    for key in raw:
+        if key not in allowed_top:
+            raise ConfigError(f"invalid .drogonscan.json: unknown top-level key {key!r}")
+
+    exclude: List[str] = []
+    if "exclude" in raw:
+        exclude = _validate_pattern_list(raw["exclude"], "exclude")
+
+    rule_excludes: Dict[str, List[str]] = {}
+    if "rules" in raw:
+        rules_obj = raw["rules"]
+        if not isinstance(rules_obj, dict):
+            raise ConfigError("invalid .drogonscan.json: 'rules' must be a JSON object")
+        for rule_id, rcfg in rules_obj.items():
+            if rule_id not in KNOWN_RULE_IDS:
+                raise ConfigError(f"invalid .drogonscan.json: unknown rule_id {rule_id!r}")
+            if not isinstance(rcfg, dict):
+                raise ConfigError(
+                    f"invalid .drogonscan.json: 'rules.{rule_id}' must be a JSON object"
+                )
+            for subkey in rcfg:
+                if subkey != "exclude":
+                    raise ConfigError(
+                        f"invalid .drogonscan.json: unknown key {subkey!r} under 'rules.{rule_id}'"
+                    )
+            if "exclude" in rcfg:
+                rule_excludes[rule_id] = _validate_pattern_list(
+                    rcfg["exclude"], f"rules.{rule_id}.exclude"
+                )
+
+    return ScanConfig(exclude=exclude, rule_excludes=rule_excludes)
+
+
+# ---------------------------------------------------------------------------
 # Standalone scan mode (no-hook hosts + CI)
 # ---------------------------------------------------------------------------
+
+
+def _should_prune_dir(name: str, is_root_child: bool) -> bool:
+    if name.startswith("."):
+        return True
+    if name in _PRUNE_DIRS_ANY_DEPTH:
+        return True
+    if any(name.startswith(p) for p in _PRUNE_PREFIXES):
+        return True
+    if is_root_child and name in _PRUNE_DIRS_ROOT_ONLY:
+        return True
+    return False
 
 
 def _iter_scannable(root: str):
@@ -373,7 +611,10 @@ def _iter_scannable(root: str):
             yield root
         return
     for dirpath, dirnames, filenames in os.walk(root):
-        dirnames[:] = [d for d in dirnames if d not in ("__pycache__", ".git", "node_modules", "build")]
+        is_root_child = (dirpath == root)
+        dirnames[:] = [
+            d for d in dirnames if not _should_prune_dir(d, is_root_child=is_root_child)
+        ]
         for name in filenames:
             p = os.path.join(dirpath, name)
             if file_category(p) is not None:
@@ -403,9 +644,22 @@ def _escapes_workspace(path: str, workspace_real: str) -> bool:
     return not (rp == workspace_real or rp.startswith(workspace_real + os.sep))
 
 
+def _record_pattern(matched_patterns: List[str], pattern: str) -> None:
+    if pattern not in matched_patterns:
+        matched_patterns.append(pattern)
+
+
 def scan_paths(paths, fmt: str = "human", strict: bool = False) -> int:
     """Scan files/directories; print report; return process exit code."""
     cwd = os.path.realpath(os.getcwd())
+
+    # Fail-closed config validation in scan mode
+    try:
+        config = load_scan_config(cwd)
+    except ConfigError as exc:
+        _emit_scan_error(fmt, str(exc))
+        return 2
+
     resolved = []
     for p in paths:
         rp = os.path.realpath(p)
@@ -415,43 +669,94 @@ def scan_paths(paths, fmt: str = "human", strict: bool = False) -> int:
             return 2
         resolved.append(rp)
 
-    findings = []  # list of {file, violations: [msg], rules: [{rule_id, severity, guide}]}
+    findings = []  # list of {file, violations: [msg], rules: [{rule_id, severity, guide, line}]}
+    suppressed_total = 0
+    excluded_files = 0
+    rule_exclusions = 0
+    matched_patterns: List[str] = []
+
     for rp in resolved:
         for f in _iter_scannable(rp):
             if _escapes_workspace(f, cwd):
                 # L4:符号链接(或重解析点)把内容指到工作区外 → 不读其内容
                 continue
+            rel_os = os.path.relpath(f, cwd)
+            rel_posix = _norm_relpath(rel_os)
+
+            # Top-level config exclude skips the whole file without reading it
+            matched_file_pat = next(
+                (pat for pat in config.exclude if _match_glob(rel_posix, pat)), None
+            )
+            if matched_file_pat is not None:
+                excluded_files += 1
+                _record_pattern(matched_patterns, matched_file_pat)
+                continue
+
             category = file_category(f)
+            base_rules = rules_for(category)
+            active_rules: List[Rule] = []
+            for r in base_rules:
+                pats = config.rule_excludes.get(r.rule_id)
+                if pats:
+                    matched_rule_pat = next(
+                        (pat for pat in pats if _match_glob(rel_posix, pat)), None
+                    )
+                    if matched_rule_pat is not None:
+                        rule_exclusions += 1
+                        _record_pattern(matched_patterns, f"{r.rule_id}:{matched_rule_pat}")
+                        continue
+                active_rules.append(r)
+
+            if not active_rules:
+                continue
+
             try:
                 text = open(f, encoding="utf-8", errors="ignore").read()
             except OSError:
                 continue
-            hits = scan_text(text, rules_for(category))
+            hits, suppressed = scan_text_detailed(text, active_rules)
+            suppressed_total += suppressed
             if hits:
                 findings.append({
-                    "file": os.path.relpath(f, cwd),
+                    "file": rel_os,
                     # 既有契约:violations 为人类可读消息列表(字段名与语义不变)
-                    "violations": [r.message for r in hits],
-                    # 新增(纯增量):结构化规则元数据,便于按 rule_id 精确引用
+                    "violations": [r.message for r, _ in hits],
+                    # 新增(纯增量):结构化规则元数据,含 1-based 行号
                     "rules": [
-                        {"rule_id": r.rule_id, "severity": r.severity, "guide": r.guide}
-                        for r in hits
+                        {
+                            "rule_id": r.rule_id,
+                            "severity": r.severity,
+                            "guide": r.guide,
+                            "line": line,
+                        }
+                        for r, line in hits
                     ],
                 })
 
     if fmt == "json":
-        print(json.dumps({"findings": findings, "total": sum(len(x["violations"]) for x in findings)},
-                         ensure_ascii=False, indent=2))
+        print(json.dumps({
+            "findings": findings,
+            "total": sum(len(x["violations"]) for x in findings),
+            "suppressed": suppressed_total,
+            "excluded_files": excluded_files,
+            "rule_exclusions": rule_exclusions,
+        }, ensure_ascii=False, indent=2))
     else:
         if not findings:
             print("✅ no drogon API violations found")
         for item in findings:
             print(f"🔍 {item['file']}")
             for rule, msg in zip(item["rules"], item["violations"]):
-                print(f"   - [{rule['rule_id']}] ({rule['severity']}) {msg}")
+                print(f"   - [{rule['rule_id']}] ({rule['severity']}) line {rule['line']}: {msg}")
         total = sum(len(x["violations"]) for x in findings)
         if total:
             print(f"\n{total} violation(s) across {len(findings)} file(s); fix and rerun, or block in CI with --strict")
+        print(f"suppressed by inline markers: {suppressed_total}")
+        pat_suffix = f" (patterns: {', '.join(matched_patterns)})" if matched_patterns else ""
+        print(
+            f"excluded by config: {excluded_files} file(s), "
+            f"{rule_exclusions} rule-file skip(s){pat_suffix}"
+        )
     return 1 if (strict and findings) else 0
 
 
@@ -465,6 +770,67 @@ def _utf8_stdio():
             s.reconfigure(encoding="utf-8", errors="replace")
         except (AttributeError, ValueError):
             pass
+
+
+def _read_disk_text_for_gate(file_path: str, cwd: str) -> str:
+    """Best-effort disk read (capped at 1 MiB) for hook gate evaluation."""
+    target = file_path if os.path.isabs(file_path) else os.path.join(cwd, file_path)
+    try:
+        with open(target, "r", encoding="utf-8", errors="ignore") as fh:
+            return fh.read(_HOOK_DISK_MAX_BYTES)
+    except OSError:
+        return ""
+
+
+def scan_hook_snippet(
+    file_path: str,
+    new_text: str,
+    cwd: Optional[str] = None,
+) -> List[Rule]:
+    """Shared hook evaluation entry point (PostToolUse & Antigravity PreToolUse).
+
+    Applies fail-safe .drogonscan.json exclusions, full-disk gate evaluation,
+    and per-match inline ignore filtering without ever raising on bad config/IO.
+    """
+    category = file_category(file_path)
+    if category is None:
+        return []
+
+    work_dir = os.path.realpath(cwd or os.getcwd())
+    try:
+        config = load_scan_config(work_dir)
+    except Exception:
+        # Hook fail-safe contract: ignore malformed config and keep scanning.
+        config = _EMPTY_CONFIG
+
+    abs_path = file_path if os.path.isabs(file_path) else os.path.join(work_dir, file_path)
+    real_path = os.path.realpath(abs_path)
+    if real_path == work_dir or real_path.startswith(work_dir + os.sep):
+        rel_posix = _norm_relpath(os.path.relpath(real_path, work_dir))
+    else:
+        rel_posix = _norm_relpath(file_path)
+
+    if any(_match_glob(rel_posix, pat) for pat in config.exclude):
+        return []
+
+    active_rules: List[Rule] = []
+    for r in rules_for(category):
+        pats = config.rule_excludes.get(r.rule_id)
+        if pats and any(_match_glob(rel_posix, pat) for pat in pats):
+            continue
+        active_rules.append(r)
+
+    if not active_rules:
+        return []
+
+    gate_text = new_text
+    if any(r.gate for r in active_rules):
+        disk_text = _read_disk_text_for_gate(file_path, work_dir)
+        if disk_text:
+            gate_text = disk_text + "\n" + new_text
+
+    hits, _ = scan_text_detailed(new_text, active_rules, gate_text=gate_text)
+    return [r for r, _ in hits]
 
 
 def _hook_report(input_data: dict) -> dict:
@@ -491,10 +857,7 @@ def _hook_report(input_data: dict) -> dict:
 
     blocks = []
     for file_path, new_text in sections:
-        category = file_category(file_path)
-        if category is None:
-            continue
-        hits = scan_text(new_text, rules_for(category))
+        hits = scan_hook_snippet(file_path, new_text)
         if not hits:
             continue
         header = f"🔍 **Drogon API violations detected in `{os.path.basename(file_path)}`**"
