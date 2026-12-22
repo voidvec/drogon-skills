@@ -64,7 +64,10 @@ def evaluate(payload: dict, scanner) -> dict:
     if not isinstance(new_text, str) or not new_text:
         return {"decision": "allow"}
 
-    hits = scanner.scan_text(new_text, scanner.rules_for(category))
+    if hasattr(scanner, "scan_hook_snippet"):
+        hits = scanner.scan_hook_snippet(file_path, new_text)
+    else:
+        hits = scanner.scan_text(new_text, scanner.rules_for(category))
     errors = [r for r in hits if r.severity == "error"]
     if not errors:
         return {"decision": "allow"}

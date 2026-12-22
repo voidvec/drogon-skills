@@ -307,7 +307,8 @@ def test_scan_json_contract_is_backward_compatible_superset(tmp_path):
     rule_ids = {x["rule_id"] for x in finding["rules"]}
     assert rule_ids == {"CPP.001", "CPP.004"}
     for x in finding["rules"]:
-        assert set(x) == {"rule_id", "severity", "guide"}
+        assert set(x) >= {"rule_id", "severity", "guide", "line"}
+        assert isinstance(x["line"], int) and x["line"] >= 1
 
 
 def test_scan_format_missing_value_is_graceful():
@@ -764,6 +765,528 @@ def test_cfg002_survives_pathological_anchor_repeats(evil):
     dt = time.monotonic() - t0
     assert not hits, f"CFG.002 病态输入误报 {hits}"
     assert dt < 1.0, f"CFG.002 ReDoS: {dt:.1f}s (预算 1s)"
+
+
+# ---------------------------------------------------------------------------
+# Phase 1 FP governance — Batch 1: L0 pruning, TEST.002 gtest gate, line numbers
+# ---------------------------------------------------------------------------
+
+
+def _run_scan(cwd: Path, *extra_args: str):
+    return subprocess.run(
+        [sys.executable, str(HOOK), "--scan", *extra_args],
+        cwd=str(cwd),
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+    )
+
+
+def _run_hook(cwd: Path, payload: dict):
+    return subprocess.run(
+        [sys.executable, str(HOOK)],
+        cwd=str(cwd),
+        input=json.dumps(payload),
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+    )
+
+
+def test_p1_01_worktrees_pruned_and_escape_hatches(tmp_path):
+    """#1: .worktrees 被剪枝;显式传文件或在点目录内 scan . 仍报(防 FN 逃生口)。"""
+    wt = tmp_path / ".worktrees" / "w1"
+    wt.mkdir(parents=True)
+    f = wt / "x.cc"
+    f.write_text("void f() { FILTER_ADD(A); }\n", encoding="utf-8")
+
+    r = _run_scan(tmp_path, "--format", "json", ".")
+    assert r.returncode == 0, r.stderr
+    assert json.loads(r.stdout)["total"] == 0
+
+    # 正向对照 1:显式文件参数永不被剪
+    r_file = _run_scan(tmp_path, "--format", "json", ".worktrees/w1/x.cc")
+    assert r_file.returncode == 0, r_file.stderr
+    assert json.loads(r_file.stdout)["total"] == 1
+
+    # 正向对照 2:cwd 本身位于点目录内时 scan . 不剪 root 自身
+    r_dot = _run_scan(wt, "--format", "json", ".")
+    assert r_dot.returncode == 0, r_dot.stderr
+    assert json.loads(r_dot.stdout)["total"] == 1
+
+
+def test_p1_02_dotdir_github_pruned_and_explicit_file_scanned(tmp_path):
+    """#2: .github 点目录剪枝;显式文件参数仍报。"""
+    wf = tmp_path / ".github" / "workflows"
+    wf.mkdir(parents=True)
+    (wf / "release.yml").write_text('env:\n  password: secret\n', encoding="utf-8")
+
+    r = _run_scan(tmp_path, "--format", "json", ".")
+    assert r.returncode == 0, r.stderr
+    assert json.loads(r.stdout)["total"] == 0
+
+    r_exp = _run_scan(tmp_path, "--format", "json", ".github/workflows/release.yml")
+    assert r_exp.returncode == 0, r_exp.stderr
+    data = json.loads(r_exp.stdout)
+    assert data["total"] == 1
+    assert data["findings"][0]["rules"][0]["rule_id"] == "CFG.001"
+
+
+def test_p1_03_04_05_config_rules_keep_reporting_without_feature_gate(tmp_path):
+    """#3/#4/#5: 真实 config.json、openapi.yaml、helm values.yaml 一期均照常报告。"""
+    (tmp_path / "config.json").write_text(
+        '{"db_clients": [{"user": "u", "password": "p"}]}\n', encoding="utf-8"
+    )
+    (tmp_path / "openapi.yaml").write_text('components:\n  password: string\n', encoding="utf-8")
+    helm = tmp_path / "helm"
+    helm.mkdir()
+    (helm / "values.yaml").write_text('env:\n  ssl: "true"\n', encoding="utf-8")
+
+    r = _run_scan(tmp_path, "--format", "json", ".")
+    assert r.returncode == 0, r.stderr
+    data = json.loads(r.stdout)
+    by_file = {
+        fnd["file"].replace("\\", "/"): [x["rule_id"] for x in fnd["rules"]]
+        for fnd in data["findings"]
+    }
+    assert "CFG.001" in by_file["config.json"]
+    assert "CFG.001" in by_file["openapi.yaml"]
+    assert "CFG.003" in by_file["helm/values.yaml"]
+
+
+def test_p1_06_07_gtest_gate_only_skips_test002(tmp_path):
+    """#6/#7: gtest 头仅跳过 TEST.002(不跳过 CPP/其他 TEST 规则);无 gtest 头仍报 TEST.002。"""
+    gt_dir = tmp_path / "libs" / "g" / "test"
+    gt_dir.mkdir(parents=True)
+    (gt_dir / "GTest.cc").write_text(
+        "#include <gtest/gtest.h>\n"
+        "TEST(A, B) {\n"
+        "  ASSERT_EQ(1, 1);\n"
+        "  FILTER_ADD(Bad);\n"
+        "}\n",
+        encoding="utf-8",
+    )
+
+    dt_dir = tmp_path / "tests" / "d"
+    dt_dir.mkdir(parents=True)
+    (dt_dir / "T.cc").write_text(
+        "#include <drogon/drogon_test.h>\n"
+        "DROGON_TEST(X) {\n"
+        "  ASSERT_EQ(1, 1);\n"
+        "}\n",
+        encoding="utf-8",
+    )
+
+    r = _run_scan(tmp_path, "--format", "json", ".")
+    assert r.returncode == 0, r.stderr
+    by_file = {
+        fnd["file"].replace("\\", "/"): [x["rule_id"] for x in fnd["rules"]]
+        for fnd in json.loads(r.stdout)["findings"]
+    }
+    assert "TEST.002" not in by_file["libs/g/test/GTest.cc"]
+    assert "CPP.001" in by_file["libs/g/test/GTest.cc"]
+    assert "TEST.002" in by_file["tests/d/T.cc"]
+
+
+def test_p1_08_15_cpp007_in_tests_stays_error_and_strict_exits_1(tmp_path):
+    """#8/#15: tests 路径下 CPP.007 仍为 error,--strict 遇任一 finding 仍 exit 1。"""
+    tdir = tmp_path / "tests" / "int"
+    tdir.mkdir(parents=True)
+    (tdir / "T.cc").write_text(
+        "void f() { client->sendRequest(req, kTimeout); }\n", encoding="utf-8"
+    )
+
+    r = _run_scan(tmp_path, "--format", "json", "--strict", ".")
+    assert r.returncode == 1
+    data = json.loads(r.stdout)
+    rule = data["findings"][0]["rules"][0]
+    assert rule["rule_id"] == "CPP.007"
+    assert rule["severity"] == "error"
+
+
+def test_p1_13_line_numbers_in_human_and_json(tmp_path):
+    """#13: human 输出含 line N,JSON rules[].line 为 1 起整数。"""
+    (tmp_path / "values.yaml").write_text(
+        "a: 1\nb: 2\nssl: \"true\"\n", encoding="utf-8"
+    )
+
+    r_json = _run_scan(tmp_path, "--format", "json", ".")
+    assert r_json.returncode == 0, r_json.stderr
+    rule = json.loads(r_json.stdout)["findings"][0]["rules"][0]
+    assert rule["rule_id"] == "CFG.003"
+    assert rule["line"] == 3
+
+    r_human = _run_scan(tmp_path, "--format", "human", ".")
+    assert r_human.returncode == 0, r_human.stderr
+    assert "[CFG.003] (error) line 3:" in r_human.stdout
+
+
+def test_p1_14_hook_mode_gtest_gate_uses_disk_and_degrades_safely(tmp_path):
+    """#14: hook 模式对磁盘全文求值 gtest 门;磁盘不存在时退化为仅新增文本、不抛。"""
+    tdir = tmp_path / "tests"
+    tdir.mkdir()
+    gt = tdir / "MyTest.cc"
+    gt.write_text("#include <gtest/gtest.h>\nTEST(A, B) {}\n", encoding="utf-8")
+
+    # 磁盘有 gtest 头,Edit 仅新增 ASSERT_TRUE -> 不告警
+    r1 = _run_hook(
+        tmp_path,
+        {
+            "tool_name": "Edit",
+            "tool_input": {
+                "file_path": str(gt),
+                "new_string": "ASSERT_TRUE(ok);",
+            },
+        },
+    )
+    assert r1.returncode == 0, r1.stderr
+    assert json.loads(r1.stdout) == {}
+
+    # 磁盘文件不存在 -> 退化为仅新增文本求值,仍报 TEST.002 且不抛异常
+    missing = tdir / "DoesNotExistTest.cc"
+    r2 = _run_hook(
+        tmp_path,
+        {
+            "tool_name": "Edit",
+            "tool_input": {
+                "file_path": str(missing),
+                "new_string": "ASSERT_TRUE(ok);",
+            },
+        },
+    )
+    assert r2.returncode == 0, r2.stderr
+    out2 = json.loads(r2.stdout)
+    assert "TEST.002" in out2.get("systemMessage", "")
+
+
+def test_p1_16_exact_prune_and_root_only_dirs_guard_fn(tmp_path):
+    """#16: builder/ 以及深层 src/target/、src/out/ 不得被剪;根一级 target/ 与 cmake-build-debug/ 被剪。"""
+    for rel in ("builder/a.cc", "src/target/b.cc", "src/out/c.cc", "target/gen.cc", "cmake-build-debug/gen.cc"):
+        p = tmp_path / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text("void f() { FILTER_ADD(X); }\n", encoding="utf-8")
+
+    r = _run_scan(tmp_path, "--format", "json", ".")
+    assert r.returncode == 0, r.stderr
+    files = {fnd["file"].replace("\\", "/") for fnd in json.loads(r.stdout)["findings"]}
+    assert files == {"builder/a.cc", "src/target/b.cc", "src/out/c.cc"}
+
+
+def test_p1_21_commented_gtest_include_does_not_trigger_gate(tmp_path):
+    """#21: 注释中的 #include <gtest/gtest.h> 不得触发 gtest 门(行首锚点防 FN)。"""
+    tdir = tmp_path / "tests"
+    tdir.mkdir()
+    (tdir / "MigratedTest.cc").write_text(
+        "// migrated from #include <gtest/gtest.h> to drogon_test\n"
+        "#include <drogon/drogon_test.h>\n"
+        "DROGON_TEST(M) { ASSERT_EQ(1, 1); }\n",
+        encoding="utf-8",
+    )
+
+    r = _run_scan(tmp_path, "--format", "json", ".")
+    assert r.returncode == 0, r.stderr
+    ids = {x["rule_id"] for fnd in json.loads(r.stdout)["findings"] for x in fnd["rules"]}
+    assert "TEST.002" in ids
+
+
+# ---------------------------------------------------------------------------
+# Phase 1 FP governance — Batch 2 & 3: inline markers, .drogonscan.json,
+# MultiEdit newline safety, CPP.007 guidance, Antigravity hook sync
+# ---------------------------------------------------------------------------
+
+
+def test_p1_09_inline_ignore_same_line_and_isolation(tmp_path):
+    """#9: 行内标记抑制对应规则且 suppressed+1;同文件其他规则不受影响。"""
+    (tmp_path / "main.cc").write_text(
+        "void f() {\n"
+        "  client->sendRequest(req, kTimeout); // drogon-scan-ignore: CPP.007\n"
+        "  FILTER_ADD(Bad);\n"
+        "}\n",
+        encoding="utf-8",
+    )
+
+    r_json = _run_scan(tmp_path, "--format", "json", ".")
+    assert r_json.returncode == 0, r_json.stderr
+    data = json.loads(r_json.stdout)
+    assert data["suppressed"] == 1
+    ids = [x["rule_id"] for x in data["findings"][0]["rules"]]
+    assert ids == ["CPP.001"]
+
+    r_human = _run_scan(tmp_path, "--format", "human", ".")
+    assert r_human.returncode == 0, r_human.stderr
+    assert "suppressed by inline markers: 1" in r_human.stdout
+
+
+def test_p1_10_inline_ignore_next_line_strict_and_wrong_id(tmp_path):
+    """#10: -next-line 严格作用于紧邻下一行;插空行或 ID 不匹配均不抑制。"""
+    (tmp_path / "a.yaml").write_text(
+        "# drogon-scan-ignore-next-line: CFG.003\n"
+        'ssl: "true"\n',
+        encoding="utf-8",
+    )
+    (tmp_path / "b.yaml").write_text(
+        "# drogon-scan-ignore-next-line: CFG.003\n"
+        "\n"
+        'ssl: "true"\n',
+        encoding="utf-8",
+    )
+    (tmp_path / "c.yaml").write_text(
+        "# drogon-scan-ignore-next-line: CPP.001\n"
+        'ssl: "true"\n',
+        encoding="utf-8",
+    )
+    (tmp_path / "d.yaml").write_text(
+        '# drogon-scan-ignore: *\nssl: "true"\n',
+        encoding="utf-8",
+    )
+
+    r = _run_scan(tmp_path, "--format", "json", ".")
+    assert r.returncode == 0, r.stderr
+    data = json.loads(r.stdout)
+    assert data["suppressed"] == 1
+    files = {fnd["file"].replace("\\", "/") for fnd in data["findings"]}
+    assert files == {"b.yaml", "c.yaml", "d.yaml"}
+
+
+def test_p1_11_config_top_level_exclude_and_counts(tmp_path):
+    """#11: 顶层 config exclude 命中文件与 dir/**;JSON 与 human 计数一致。"""
+    (tmp_path / ".drogonscan.json").write_text(
+        json.dumps({"exclude": ["deploy/helm/**", "openapi.yaml"]}),
+        encoding="utf-8",
+    )
+    helm = tmp_path / "deploy" / "helm"
+    helm.mkdir(parents=True)
+    (helm / "values.yaml").write_text('ssl: "true"\n', encoding="utf-8")
+    (tmp_path / "openapi.yaml").write_text("password: secret\n", encoding="utf-8")
+    (tmp_path / "config.yaml").write_text("password: secret\n", encoding="utf-8")
+
+    r_json = _run_scan(tmp_path, "--format", "json", ".")
+    assert r_json.returncode == 0, r_json.stderr
+    data = json.loads(r_json.stdout)
+    assert data["excluded_files"] == 2
+    assert data["rule_exclusions"] == 0
+    files = {fnd["file"].replace("\\", "/") for fnd in data["findings"]}
+    assert files == {"config.yaml"}
+
+    r_human = _run_scan(tmp_path, "--format", "human", ".")
+    assert r_human.returncode == 0, r_human.stderr
+    assert "excluded by config: 2 file(s), 0 rule-file skip(s)" in r_human.stdout
+
+
+@pytest.mark.parametrize(
+    "raw_cfg, expected_substr",
+    [
+        ("{bad json", "invalid .drogonscan.json"),
+        (json.dumps({"unknown_top": []}), "unknown top-level key"),
+        (json.dumps({"rules": {"CPP.999": {"exclude": ["a.cc"]}}}), "unknown rule_id"),
+        (json.dumps({"rules": {"CPP.007": {"severity": "warning"}}}), "unknown key"),
+        (json.dumps({"exclude": [123]}), "non-empty string"),
+    ],
+    ids=["invalid-json", "unknown-top-key", "unknown-rule-id", "unknown-rule-subkey", "bad-type"],
+)
+def test_p1_12_config_fail_closed_exit_2_and_json_error(tmp_path, raw_cfg, expected_substr):
+    """#12: 非法 .drogonscan.json 在 scan 模式一律 exit 2,--format json 输出合法 JSON 错误。"""
+    (tmp_path / ".drogonscan.json").write_text(raw_cfg, encoding="utf-8")
+    (tmp_path / "a.cc").write_text("void f() {}\n", encoding="utf-8")
+
+    r_human = _run_scan(tmp_path, "--format", "human", ".")
+    assert r_human.returncode == 2
+    assert expected_substr in r_human.stderr
+
+    r_json = _run_scan(tmp_path, "--format", "json", ".")
+    assert r_json.returncode == 2
+    err_obj = json.loads(r_json.stdout)
+    assert expected_substr in err_obj["error"]
+    assert err_obj["total"] == 0
+
+
+def test_p1_17_same_file_double_hit_first_ignored_second_reported(tmp_path):
+    """#17: 同文件双命中,第 1 处带 ignore、第 2 处无标记 -> 第 2 处仍报且行号准确(防短路 FN)。"""
+    (tmp_path / "client.cc").write_text(
+        "void a() {\n"
+        "  client->sendRequest(req, kTimeout); // drogon-scan-ignore: CPP.007\n"
+        "}\n"
+        "void b() {\n"
+        "  client->sendRequest(req);\n"
+        "}\n",
+        encoding="utf-8",
+    )
+
+    r = _run_scan(tmp_path, "--format", "json", ".")
+    assert r.returncode == 0, r.stderr
+    data = json.loads(r.stdout)
+    assert data["suppressed"] == 1
+    assert data["total"] == 1
+    rule = data["findings"][0]["rules"][0]
+    assert rule["rule_id"] == "CPP.007"
+    assert rule["line"] == 5
+
+
+def test_p1_18_inline_ignore_with_trailing_reason(tmp_path):
+    """#18: 行内标记带尾随理由说明仍正常生效。"""
+    (tmp_path / "smoke.cc").write_text(
+        "void f() {\n"
+        "  client->sendRequest(req, kTimeout); // drogon-scan-ignore: CPP.007 -- smoke thread\n"
+        "}\n",
+        encoding="utf-8",
+    )
+
+    r = _run_scan(tmp_path, "--format", "json", ".")
+    assert r.returncode == 0, r.stderr
+    data = json.loads(r.stdout)
+    assert data["total"] == 0
+    assert data["suppressed"] == 1
+
+
+def test_p1_19_multiline_rule_inline_ignore_on_key_line(tmp_path):
+    """#19: 跨行规则(CFG.002)在 username 关键行带行内标记可正常抑制,无标记照报。"""
+    (tmp_path / "ok.yaml").write_text(
+        "db_clients:\n"
+        "  - host: 127.0.0.1\n"
+        "    username: app # drogon-scan-ignore: CFG.002 -- legacy fixture\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "bad.yaml").write_text(
+        "db_clients:\n"
+        "  - host: 127.0.0.1\n"
+        "    username: app\n",
+        encoding="utf-8",
+    )
+
+    r = _run_scan(tmp_path, "--format", "json", ".")
+    assert r.returncode == 0, r.stderr
+    data = json.loads(r.stdout)
+    assert data["suppressed"] == 1
+    files = {fnd["file"].replace("\\", "/") for fnd in data["findings"]}
+    assert files == {"bad.yaml"}
+
+
+def test_p1_20_rule_level_exclude_does_not_skip_other_rules(tmp_path):
+    """#20: rules.CPP.007.exclude 仅跳过 CPP.007,同文件 CPP.001 与 TEST.001 仍必须报。"""
+    (tmp_path / ".drogonscan.json").write_text(
+        json.dumps({"rules": {"CPP.007": {"exclude": ["tests/**"]}}}),
+        encoding="utf-8",
+    )
+    tdir = tmp_path / "tests"
+    tdir.mkdir()
+    (tdir / "a.cc").write_text(
+        "void f() {\n"
+        "  client->sendRequest(req, kTimeout);\n"
+        "  FILTER_ADD(Bad);\n"
+        "  done();\n"
+        "}\n",
+        encoding="utf-8",
+    )
+
+    r = _run_scan(tmp_path, "--format", "json", ".")
+    assert r.returncode == 0, r.stderr
+    data = json.loads(r.stdout)
+    assert data["excluded_files"] == 0
+    assert data["rule_exclusions"] == 1
+    ids = {x["rule_id"] for x in data["findings"][0]["rules"]}
+    assert "CPP.007" not in ids
+    assert {"CPP.001", "TEST.001"}.issubset(ids)
+
+
+def test_p1_22_hook_bad_config_fails_safe_and_multiedit_newline_isolation(tmp_path):
+    """#22: hook 模式坏配置 fail-safe 照常告警;MultiEdit 换行拼接不跨片段误抑制。"""
+    (tmp_path / ".drogonscan.json").write_text("{broken json", encoding="utf-8")
+    f = tmp_path / "app.cc"
+    f.write_text("void f() {}\n", encoding="utf-8")
+
+    r = _run_hook(
+        tmp_path,
+        {
+            "tool_name": "MultiEdit",
+            "tool_input": {
+                "file_path": str(f),
+                "edits": [
+                    {"new_string": "client->sendRequest(req); // drogon-scan-ignore: CPP.007"},
+                    {"new_string": "client->sendRequest(req2);"},
+                ],
+            },
+        },
+    )
+    assert r.returncode == 0, r.stderr
+    msg = json.loads(r.stdout).get("systemMessage", "")
+    assert "CPP.007" in msg
+
+
+def test_p1_23_antigravity_hook_respects_gtest_gate_and_inline_ignore(tmp_path):
+    """#23: scripts/antigravity-hook.py 同步支持 gtest 门与行内 ignore,真违规仍 deny。"""
+    ag_hook = REPO_ROOT / "scripts" / "antigravity-hook.py"
+
+    # 1. gtest 文件写 ASSERT_EQ -> allow
+    tdir = tmp_path / "tests"
+    tdir.mkdir()
+    gt = tdir / "SampleTest.cc"
+    gt.write_text("#include <gtest/gtest.h>\nTEST(A, B) {}\n", encoding="utf-8")
+    p_gt = {
+        "toolCall": {
+            "name": "edit_file",
+            "args": {"Path": str(gt), "Replacement": "ASSERT_EQ(1, 1);"},
+        }
+    }
+    r1 = subprocess.run(
+        [sys.executable, str(ag_hook)],
+        cwd=str(tmp_path),
+        input=json.dumps(p_gt),
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+    )
+    assert r1.returncode == 0, r1.stderr
+    assert json.loads(r1.stdout)["decision"] == "allow"
+
+    # 2. 带行内 ignore 的 CPP.007 -> allow
+    p_ign = {
+        "toolCall": {
+            "name": "write_file",
+            "args": {
+                "Path": str(tmp_path / "smoke.cc"),
+                "Content": "client->sendRequest(req, kTimeout); // drogon-scan-ignore: CPP.007\n",
+            },
+        }
+    }
+    r2 = subprocess.run(
+        [sys.executable, str(ag_hook)],
+        cwd=str(tmp_path),
+        input=json.dumps(p_ign),
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+    )
+    assert r2.returncode == 0, r2.stderr
+    assert json.loads(r2.stdout)["decision"] == "allow"
+
+    # 3. 无豁免的真违规 -> deny
+    p_bad = {
+        "toolCall": {
+            "name": "write_file",
+            "args": {
+                "Path": str(tmp_path / "handler.cc"),
+                "Content": "client->sendRequest(req, kTimeout);\n",
+            },
+        }
+    }
+    r3 = subprocess.run(
+        [sys.executable, str(ag_hook)],
+        cwd=str(tmp_path),
+        input=json.dumps(p_bad),
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+    )
+    assert r3.returncode == 0, r3.stderr
+    out3 = json.loads(r3.stdout)
+    assert out3["decision"] == "deny"
+    assert "CPP.007" in out3["reason"]
+
+
+def test_p1_cpp007_message_mentions_inline_ignore():
+    """§3.5: CPP.007 消息包含非事件循环线程与行内标记指引。"""
+    msg = _rule("CPP.007").message
+    assert "drogon-scan-ignore: CPP.007" in msg
 
 
 if __name__ == "__main__":
