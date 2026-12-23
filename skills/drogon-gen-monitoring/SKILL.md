@@ -10,7 +10,7 @@ Generate drogon Prometheus monitoring integration code (PromExporter plugin conf
 
 ## Use cases
 
-When you need to expose Prometheus metrics for a service (request counts, latency distributions, business state values), or add lightweight business counters on high-frequency hot paths, use this skill to generate configuration and code verified against the drogon v1.9.13 source.
+When you need to expose Prometheus metrics for a service (request counts, latency distributions, business state values), or add lightweight business counters on high-frequency hot paths, use this skill to generate configuration and code verified against the drogon v1.9.14 source.
 
 ## Input parameters
 

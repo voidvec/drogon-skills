@@ -82,13 +82,13 @@ Prefer environment-variable overrides (`setenv()` before `loadConfigFile`) or mu
 
 - `listeners[].https` must be a **boolean** `true/false` (not a string); an HTTPS listener also requires `cert` / `key` (`ConfigLoader.cc:652-653`). There is also a top-level global `ssl` block (`ConfigLoader.cc:705`).
 - `client_max_body_size`: request body size limit; the value is a **string** such as `"1M"`/`"20M"` (`ConfigLoader.cc:467`); it must be raised for file-upload scenarios; the equivalent code API is `app().setClientMaxBodySize(bytes)`.
-  - ⚠️ This value is parsed by `bytesSize()` (`ConfigLoader.cc:43-106`): a trailing `K/M/G/T` (either case) converts to bytes, a trailing digit is accepted as plain bytes — **but the digit whitelist is missing `'6'`** (`:78-86` lists `0-5` and `7-9` individually, omitting `6`). So a pure-digit value ending in 6 (e.g. `"1048576"` = 1M) hits `return false` and throws `std::runtime_error("Error format of client_max_body_size")`, failing config loading outright; a JSON number `1048576` fails the same way (jsoncpp's `asString()` turns the int into a decimal string, not an empty one). **Always generate the value with a `K`/`M`/`G` suffix** (`"1M"` instead of `"1048576"`) to sidestep this upstream defect.
+  - ⚠️ This value is parsed by `bytesSize()` (`ConfigLoader.cc:43-107`): a trailing `K/M/G/T` (either case) converts to bytes, and a trailing digit is accepted as plain bytes. In drogon **v1.9.14** (`:84`), `'6'` was added to the digit whitelist (fixing the v1.9.13 bug where pure-digit values ending in 6 such as `"1048576"` failed config loading). **Still prefer `K`/`M`/`G` suffixes** (`"1M"` instead of `"1048576"`) for readability and v1.9.13 portability.
   - Only an **empty string** (i.e. JSON `null`, whose `asString()` returns `""`) means unlimited (`:45-48` sets `size` to `size_t(-1)`); do not expect "a numeric type to automatically mean unlimited".
 - The connection-count keys are `max_connections` / `max_connections_per_ip` (**not** `max_connection_num`).
 - **Never** emit wrong key names: `threads`, `num_threads`, `enable_sessions` (the correct one is `enable_session`), `max_connection_num`.
 - **Never** write booleans as strings.
 
-## HTTPS listener full fields (verified against source, v1.9.13)
+## HTTPS listener full fields (verified against source, v1.9.14)
 
 All fields of each object in the `listeners[]` array (source `ConfigLoader.cc:642-674` `loadListeners`, ground truth `config.example.json:15-38`):
 
@@ -134,7 +134,7 @@ Discipline:
 - **Never** write only `"https": true` without any certificate (listener-level or global, one of the two); startup errors out.
 - Equivalent code API: `app().addListener(addr, port, useSSL, cert, key, useOldTLS, sslConfCmds)` (the call form at `ConfigLoader.cc:671-672`).
 
-## Static file serving configuration (verified against source, v1.9.13)
+## Static file serving configuration (verified against source, v1.9.14)
 
 Everything lives in the `app` section (source `ConfigLoader.cc:246-530` `loadApp`, field names per `config.example.json:116-187`):
 
@@ -228,7 +228,7 @@ Discipline:
 
 `app().loadConfigJson(const Json::Value &)` / `loadConfigJson(Json::Value &&)` (`HttpAppFramework.h:469`/`:479`) accept a JSON object shaped like a config file; both are `noexcept(false)` — **they throw too, so try/catch is mandatory**.
 
-The pattern below (from pay-plugin; it is a private repository, and drogon v1.9.13 has **no** `pay-server` directory under `examples/`, so no line-number coordinates are given — only the minimal self-evident sample below): first load `.env` into the environment, then read `config.json`, replace the `__env_var:VAR__` placeholders, and finally `loadConfigJson(std::move(json))`:
+The pattern below (from pay-plugin; it is a private repository, and drogon v1.9.14 has **no** `pay-server` directory under `examples/`, so no line-number coordinates are given — only the minimal self-evident sample below): first load `.env` into the environment, then read `config.json`, replace the `__env_var:VAR__` placeholders, and finally `loadConfigJson(std::move(json))`:
 
 ```cpp
 #include <drogon/drogon.h>
@@ -309,7 +309,7 @@ apps/server/config/
 ## Forbidden Patterns
 
 - **Never** leave real credentials in prod configs; write placeholder sentinels overridden by environment variables at runtime.
-- **Never** use **nonexistent** key names (e.g. `enable_static_file_cache`) — no such setting exists in the v1.9.13 source.
+- **Never** use **nonexistent** key names (e.g. `enable_static_file_cache`) — no such setting exists in the v1.9.14 source.
 - **Never** write `ssl` as the string `"true"` — it must be boolean `true`.
 - **Never** use `config.prod.json` for local development debugging (rate limiting and strict CORS make behavior differ from local).
 - **Never** switch environments with runtime if/else — pick the file at deploy time (Dockerfile `COPY`), and the program only reads `./config.json`.

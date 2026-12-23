@@ -42,7 +42,7 @@ class ${plugin_name} : public drogon::Plugin<${plugin_name}> {
 - **Obtaining the instance**: business code uses `app().getPlugin<${plugin_name}>()` to get the singleton. **Never** manually `new` a Plugin.
 - Evidence: `plugins/Plugin.h:67-71`
 
-### Full lifecycle (verified against v1.9.13 source)
+### Full lifecycle (verified against v1.9.14 source)
 
 Timing chain (`HttpAppFrameworkImpl.cc:608-693` `run()` + `PluginsManager.cc`):
 

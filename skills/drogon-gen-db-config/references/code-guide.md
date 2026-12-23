@@ -11,7 +11,9 @@ Extract from user input:
 - `filename`: file path (SQLite)
 - `user`: username (PostgreSQL/MySQL)
 - `passwd`: password (PostgreSQL/MySQL)
-- `connection_number`: connection count (**default 1**, `ConfigLoader.cc:557`; the alias `number_of_connections` is only read when the parsed `connection_number` is exactly 1, `:558-561`)
+- `connection_number`: connection count (**default 1**, `ConfigLoader.cc:558`; the alias `number_of_connections` is only read when the parsed `connection_number` is exactly 1, `:559-562`)
+- `reconnect_interval` (drogon >= v1.9.14, PG/MySQL): seconds before recreating a lost DB connection (**default `1.0`**, `ConfigLoader.cc:573-574`; programmatic `DbClient::setReconnectInterval(double)` at `DbClient.h:367`)
+- `initialization_queries` (drogon >= v1.9.14, SQLite3 only): JSON array of SQL strings executed sequentially on every pool connection during `init()` (`ConfigLoader.cc:586-604`, `DbClient::newSqlite3Client(connInfo, connNum, initializationQueries)` at `DbClient.h:145`)
 
 ## Configuration Templates
 
@@ -52,7 +54,8 @@ Extract from user input:
   "rdbms": "sqlite3",
   "filename": "${filename}",
   "is_fast": false,
-  "connection_number": 1
+  "connection_number": 1,
+  "initialization_queries": ["PRAGMA journal_mode=WAL;", "PRAGMA foreign_keys=ON;"]
 }
 ```
 
@@ -64,11 +67,13 @@ Extract from user input:
 
 ## Key-Name Discipline (High-Frequency Pitfalls)
 
-- There are only two wrong key names: `db_name` (correct `dbname`) and `username` (correct `user`; `username` is a **redis_clients** section key, `ConfigLoader.cc:614`, and has no effect inside the db section).
-- `password` is **not** a wrong key: the source reads `passwd` first and falls back to `password` when it is empty (`ConfigLoader.cc:552-556`), so it is a **legitimate fallback key**, just not the first choice. Always generate `passwd`; if the user already has `password`, do not "fix" it as if it were wrong.
+- There are only two wrong key names: `db_name` (correct `dbname`) and `username` (correct `user`; `username` is a **redis_clients** section key, `ConfigLoader.cc:634`, and has no effect inside the db section).
+- `password` is **not** a wrong key: the source reads `passwd` first and falls back to `password` when it is empty (`ConfigLoader.cc:553-557`), so it is a **legitimate fallback key**, just not the first choice. Always generate `passwd`; if the user already has `password`, do not "fix" it as if it were wrong.
 - `port` / `connection_number` must be integers (written as strings, `asUInt()` reads nothing).
 - SQLite uses `filename`; `connection_number` greater than 1 is a **legal** configuration (`DbClientImpl.cc:87-96` creates N connections); only SQLite's loop count gets pinned to 1 (`:62-67`) and accesses are serialized by a `SharedMutex`, so the concurrency benefit is limited — never describe it as "restricted to 1".
-- `host` / `port` / `is_fast` inside the SQLite section are **silently discarded**: `HttpAppFrameworkImpl.cc:999-1002` constructs `Sqlite3Config{connectionNum, filename, name, timeout}` taking only these four; configuring the others neither errors nor takes effect.
+- `host` / `port` / `is_fast` inside the SQLite section are **silently discarded**: `Sqlite3Config` (`DbConfig.h:56-63`) takes only `connectionNumber`, `filename`, `name`, `timeout`, and (v1.9.14+) `initializationQueries`; configuring the others neither errors nor takes effect.
+- **SQLite `initialization_queries` caveats (v1.9.14+)**: non-array or non-string entries throw `std::runtime_error` at config load (`ConfigLoader.cc:590-601`); non-`sqlite3` clients silently ignore this key; at runtime, queries run sequentially via `sqlite3_exec()` in `Sqlite3Connection::init()` and the first non-`SQLITE_OK` error aborts initialization and closes the connection.
+- **Checking client existence at runtime (v1.9.14+)**: use `app().hasDbClient(name)` / `app().hasFastDbClient(name)` (`HttpAppFramework.h:1408, 1416`). Both **must be called after `app().run()`** (they return `false` before `run()` starts), and a client with `is_fast: true` returns `true` only for `hasFastDbClient()`, not `hasDbClient()`.
 - Key names and values must strictly match the templates above.
 
 ## Runtime Error-Handling Discipline

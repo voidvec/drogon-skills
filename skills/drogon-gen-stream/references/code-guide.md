@@ -1,6 +1,6 @@
 # drogon-gen-stream Implementation Guide
 
-All APIs are checked against the drogon v1.9.13 source; citations use the "file:line" format, with the drogon repo root (lib/, trantor/, examples/) as the baseline directory.
+All APIs are checked against the drogon v1.9.14 source; citations use the "file:line" format, with the drogon repo root (lib/, trantor/, examples/) as the baseline directory.
 
 ## 1. Input validation
 

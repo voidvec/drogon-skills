@@ -107,21 +107,21 @@ REQUIRED = [
     ("skills/drogon-gen-cmake/references/code-guide.md", "DrogonConfig.cmake.in:14-20"),
     ("skills/drogon-gen-plugin/references/code-guide.md", "inside `app().run()`"),
     ("skills/drogon-gen-advice/references/code-guide.md", "HttpResponsePtr(const HttpRequestPtr&)"),
-    ("skills/drogon-gen-csp-view/references/code-guide.md", "create_view.cc:537-538"),
-    ("skills/drogon-gen-csp-view/references/code-guide.md", "create_view.cc:155-164"),
+    ("skills/drogon-gen-csp-view/references/code-guide.md", "create_view.cc:262-265"),
+    ("skills/drogon-gen-csp-view/references/code-guide.md", "create_view.cc:237-261"),
     ("skills/drogon-gen-test/references/code-guide.md", "ParseAndAddDrogonTests.cmake:74-79"),
     ("skills/drogon-gen-test/references/code-guide.md", "enable_testing()"),
-    ("skills/drogon-gen-orm-model/references/code-guide.md", "create_model.cc:1443"),
+    ("skills/drogon-gen-orm-model/references/code-guide.md", "create_model.cc:1520"),
     ("skills/drogon-gen-orm-crud/references/code-guide.md", "TransactionImpl.cc:37-88"),
-    ("skills/drogon-create-controller/references/code-guide.md", "create_controller.cc:28-59"),
+    ("skills/drogon-create-controller/references/code-guide.md", "create_controller.cc:26-57"),
     ("skills/drogon-create-controller/references/code-guide.md", "HttpSimpleController.h:27"),
     ("skills/drogon-setup-config/references/code-guide.md", "ConfigLoader.cc:168-184"),
     ("skills/drogon-setup-config/references/code-guide.md", "ConfigLoader.cc:266"),
     ("skills/drogon-setup-config/references/code-guide.md", "bytesSize"),
-    ("skills/drogon-gen-websocket/references/code-guide.md", "ConfigLoader.cc:487-491"),
+    ("skills/drogon-gen-websocket/references/code-guide.md", "ConfigLoader.cc:489-497"),
     ("skills/drogon-gen-session-auth/references/code-guide.md", "no `operator[]` at all"),
     # —— 补审组 E/F/G ——
-    ("skills/drogon-gen-db-config/references/code-guide.md", "ConfigLoader.cc:557"),
+    ("skills/drogon-gen-db-config/references/code-guide.md", "ConfigLoader.cc:558"),
     ("skills/drogon-gen-db-config/references/code-guide.md", "legitimate fallback key"),
     ("skills/drogon-gen-db-config/references/code-guide.md", "silently discarded"),
     ("skills/drogon-gen-db-config/references/code-guide.md", "configuration-file-level"),
@@ -133,7 +133,7 @@ REQUIRED = [
     ("skills/drogon-gen-stream/references/code-guide.md", "trantor::TimerId"),
     ("skills/drogon-gen-monitoring/references/code-guide.md", "outside the source-verified scope"),
     # —— 交付前评审补漏:B7/B40 原先只写了"随 xxx 一并覆盖",实际没有任何 needle ——
-    ("skills/drogon-setup-config/references/code-guide.md", "ConfigLoader.cc:43-106"),
+    ("skills/drogon-setup-config/references/code-guide.md", "ConfigLoader.cc:43-107"),
     ("skills/drogon-setup-config/references/code-guide.md", "digit whitelist"),
     ("skills/drogon-gen-websocket/references/code-guide.md", "digit whitelist"),
     ("skills/drogon-gen-session-auth/references/code-guide.md", "const std::string &value) = 0;"),
@@ -142,6 +142,15 @@ REQUIRED = [
     # —— 补审组 H:jsoncpp 花括号构造(外部依赖,已取证) ——
     ("skills/drogon-gen-filter/references/code-guide.md", "no `initializer_list` constructor"),
     ("skills/drogon-gen-filter/references/code-guide.md", 'Json::Value body; body["k"] = "v";'),
+    # —— v1.9.14 基线升级正向 canary ——
+    ("skills/drogon-gen-websocket/references/code-guide.md", "WebSocketCoroController"),
+    ("skills/drogon-gen-websocket/references/code-guide.md", "WS_CORO_PATH_ADD"),
+    ("skills/drogon-gen-db-config/references/code-guide.md", "initialization_queries"),
+    ("skills/drogon-gen-db-config/references/code-guide.md", "reconnect_interval"),
+    ("skills/drogon-gen-db-config/references/code-guide.md", "hasDbClient"),
+    ("skills/drogon-gen-http-client/references/code-guide.md", "addHeader"),
+    ("skills/drogon-gen-cmake/references/code-guide.md", "DROGON_USE_BOOST_UUID"),
+    ("skills/drogon-gen-orm-model/references/code-guide.md", "--namespace <name>"),
 ]
 
 
@@ -379,7 +388,7 @@ def test_fact_registries_have_declared_sizes():
     串,用例数一条不少却全部失去作用,只有数量 canary 拦不住。
     """
     assert len(FORBIDDEN) == 33, f"FORBIDDEN 现为 {len(FORBIDDEN)} 条;要增减请同时改动测试与报告"
-    assert len(REQUIRED) == 46, f"REQUIRED 现为 {len(REQUIRED)} 条;同上"
+    assert len(REQUIRED) == 54, f"REQUIRED 现为 {len(REQUIRED)} 条;同上"
     assert len(FILE_SCOPE) == 3, f"FILE_SCOPE 现为 {len(FILE_SCOPE)} 条;散文 token 的目录限定要逐条评审"
     assert set(FILE_SCOPE) <= set(FORBIDDEN), "FILE_SCOPE 点名了不在 FORBIDDEN 里的 token"
     for token, reason in FORBIDDEN.items():

@@ -96,7 +96,7 @@ app().enableSession(1200)   // M.1 — required before any req->session() works
     .run();
 ```
 
-## Cookie security (source-checked against v1.9.13)
+## Cookie security (source-checked against v1.9.14)
 
 ### Cookie construction and the addCookie overloads
 

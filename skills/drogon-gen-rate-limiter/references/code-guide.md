@@ -1,5 +1,5 @@
 # drogon-gen-rate-limiter Implementation Guide
-All APIs/fields were verified against the drogon v1.9.13 source (RateLimiter.h, plugins/Hodor.h, lib/src/Hodor.cc); production practice is drawn from authforge and pay-plugin.
+All APIs/fields were verified against the drogon v1.9.14 source (RateLimiter.h, plugins/Hodor.h, lib/src/Hodor.cc); production practice is drawn from authforge and pay-plugin.
 
 ## 1. Parameter validation and approach selection
 - Missing or zero `capacity` → error (in Hodor, 0 means "unlimited", Hodor.cc:9); `time_unit` must be a positive integer number of seconds (Hodor.cc:71). `scope=user` keyed by session → you must call `app().enableSession(...)` first (HttpAppFramework.h:887); Hodor has no built-in session-based rate limiting — the user dimension relies on `setUserIdGetter` to obtain the id (Hodor.h:99-103).

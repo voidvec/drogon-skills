@@ -20,9 +20,10 @@ Extract from the user input:
 def build_command(controller_type, class_name, namespace=None, resource=None):
     """The namespace goes into the class name via `::` (e.g. `myapp::MyCtrl`); drogon_ctl has no `--namespace` option.
 
-    `create_controller::handleCommand` (v1.9.13 `drogon_ctl/create_controller.cc:28-59`)
+    `create_controller::handleCommand` (v1.9.14 `drogon_ctl/create_controller.cc:26-57`)
     replies `ARGS_ERROR_STR` and returns directly for any token that starts with `-` and is not in
-    {-s,--simple, -a, -h, --http, -w,--websocket, -r,--restful} — `--namespace myapp` makes the command generate nothing.
+    {-s,--simple, -a, -h, --http, -w,--websocket, -r,--restful} — `--namespace myapp` makes the command generate nothing
+    (note: global `drogon_ctl` `-se`/`-he` extension flags are parsed before subcommands in v1.9.14).
     """
     cmd = ["drogon_ctl", "create", "controller"]
 
@@ -101,7 +102,7 @@ WebSocketController macros (source `lib/inc/drogon/WebSocketController.h:27-33`)
 
 ## Path parameters (classic controllers)
 
-drogon has **no colon syntax** — `/users/:id` is not recognized by v1.9.13 path parsing; the colon is treated as an ordinary path character. Real placeholders are parsed by `HttpControllersRouter::addHttpPath` with the regex `\{([^/]*)\}` (`lib/src/HttpControllersRouter.cc:346`), in three forms:
+drogon has **no colon syntax** — `/users/:id` is not recognized by v1.9.14 path parsing; the colon is treated as an ordinary path character. Real placeholders are parsed by `HttpControllersRouter::addHttpPath` with the regex `\{([^/]*)\}` (`lib/src/HttpControllersRouter.cc:346`), in three forms (in v1.9.14+, invalid integer path parameters automatically return HTTP `400` instead of `500` via `HttpBinder.h:314-324`):
 
 | Form | Example | Semantics |
 |------|----|------|

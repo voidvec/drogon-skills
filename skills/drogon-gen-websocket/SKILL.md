@@ -10,7 +10,7 @@ Generates drogon WebSocket long-connection server code (client briefly covered).
 
 ## When to use
 
-Use when you need server-initiated push, chat-room broadcast, bidirectional real-time communication (IM/quotes/collaboration), or per-connection state management. Macros and method signatures are all checked against the v1.9.13 source; group A/B discipline (do not block the event loop, lock cross-loop shared state) applies to WS as well.
+Use when you need server-initiated push, chat-room broadcast, bidirectional real-time communication (IM/quotes/collaboration), or per-connection state management. Macros and method signatures are all checked against the v1.9.14 source; group A/B discipline (do not block the event loop, lock cross-loop shared state) applies to WS as well.
 
 ## Input parameters
 

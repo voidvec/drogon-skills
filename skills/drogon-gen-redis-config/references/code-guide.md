@@ -43,7 +43,7 @@ Extract from user input:
 - The exact key-name block is `loadRedisClients` (`ConfigLoader.cc:600-640`). Two fallback keys are accepted but **not recommended** for proactive generation: `password` as the fallback when `passwd` is empty (`ConfigLoader.cc:616-619`), and `number_of_connections` as the fallback when `connection_number` is 1 (`ConfigLoader.cc:620-624`) — the same applies to DB clients (`ConfigLoader.cc:553-561`).
 - A client with `is_fast: true` can **only** be obtained via `getFastRedisClient()`; a `timeout` of zero or negative means no timeout (`config.example.json:91-99`).
 
-## Headers and Namespaces (verified against the v1.9.13 sources)
+## Headers and Namespaces (verified against the v1.9.14 sources)
 
 ```cpp
 #include <drogon/nosql/RedisClient.h>        // class: drogon::nosql::RedisClient

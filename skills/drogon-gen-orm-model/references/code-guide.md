@@ -1,6 +1,6 @@
 # drogon-gen-orm-model Implementation Guide
 
-All command-line parameters and model.json fields were verified against the drogon v1.9.13 sources (`drogon_ctl/create_model.cc`, `drogon_ctl/create_model.h`, `drogon_ctl/templates/model_h.csp`).
+All command-line parameters and model.json fields were verified against the drogon v1.9.14 sources (`drogon_ctl/create_model.cc`, `drogon_ctl/create_model.h`, `drogon_ctl/templates/model_h.csp`).
 
 ## 1. Parameter Validation
 
@@ -17,19 +17,21 @@ Check each item before generating; stop and report at the first failure — neve
 
 Command form: `drogon_ctl create model [options] <model directory>...`, where `<model directory>` contains `model.json`.
 
-### Command-line parameters (all parsed by handleCommand at create_model.cc:1369-1426)
+### Command-line parameters (parsed by handleCommand at create_model.cc:1431-1500)
 
 | Parameter | Purpose | Source location |
 |------|------|----------|
-| `--table=<table name>` | generate a model for only the specified single table | create_model.cc:1379-1385 |
-| `-f` | force overwrite, skip the y/n interactive confirmation | create_model.cc:1387-1394 |
-| `-o <dir>` / `--output <dir>` | separate the output directory from the directory holding model.json | create_model.cc:1395-1409 |
-| `--clear-output` | delete all .h/.cc in the output directory before generating (implies -f; still one y/n confirmation before deletion) | create_model.cc:1411-1420, 976-1007 |
+| `--table=<table name>` | generate a model for only the specified single table | create_model.cc:1441-1447 |
+| `-f` | force overwrite, skip the y/n interactive confirmation | create_model.cc:1449-1456 |
+| `-o <dir>` / `--output <dir>` | separate the output directory from the directory holding model.json | create_model.cc:1457-1471 |
+| `--clear-output` | delete all generated header/source files in the output directory before generating (implies -f; still one y/n confirmation) | create_model.cc:1473-1482, 1024-1055 |
+| `--namespace <name>` | **(drogon >= v1.9.14)** override the generated `drogon_model::<name>` namespace (space-separated only; `--namespace=<name>` is **not** parsed; overrides `model.json` `"namespace"`) | create_model.cc:1485-1497 |
+| `-se <ext>` / `-he <ext>` | **(drogon >= v1.9.14)** global `drogon_ctl` flags (`--source-ext`, `--header-ext`) to customize output extensions (default `cc`/`h`) | drogon_ctl/help.cc:29-35 |
 
 **Contrary to common online claims (the sources are authoritative)**: parameters such as `-a`, `--conns`, `--r`, `--restful` **do not exist**, and connection strings cannot be passed on the command line. Whole-database generation, relationship mapping, and restful controllers are all driven by model.json configuration:
 
-- **Whole-database generation**: with `"tables": []` (empty array or absent) all tables in the database are enumerated (create_model.cc:1075-1082); filling in a table-name array generates only the specified tables, with names uniformly lowercased (create_model.cc:1088-1091).
-- **Relationship mapping (the real form of --r)**: the model.json `relationships` section; moreover v1.9.13 **auto-detects foreign keys** — PG/MySQL/SQLite3 query information_schema / `PRAGMA foreign_key_list` respectively and automatically append bidirectional "has one" relationships, with explicitly configured user entries taking precedence (create_model.cc:181-218, 454-487, 688-713, 899-917).
+- **Whole-database generation**: with `"tables": []` (empty array or absent) all tables in the database are enumerated; filling in a table-name array generates only the specified tables, with names uniformly lowercased.
+- **Relationship mapping (the real form of --r)**: the model.json `relationships` section; moreover drogon v1.9.14 **auto-detects foreign keys** — PG/MySQL/SQLite3 query information_schema / `PRAGMA foreign_key_list` respectively and automatically append bidirectional "has one" relationships (auto-disambiguating duplicate target tables via `target_table_alias` in v1.9.14), with explicitly configured user entries taking precedence.
 - **Restful controllers (the real form of --restful)**: the model.json `restful_api_controllers` section with `enabled: true` (create_model.cc:1428-1605).
 
 ### Key model.json fields
@@ -56,12 +58,12 @@ Relationship mapping (field validation at create_model.h:211-281; full boilerpla
 
 Restful controller section: `enabled`, `resource_uri`, `class_name`, `filters` array, `db_client` (`name`/`is_fast`, must match the application config), `directory` (defaults to `controllers`), `generate_base_only` (when true only the `*Base` classes are generated, avoiding overwriting custom subclasses, create_model.cc:1552-1575).
 
-⚠️ The **code defaults of both `resource_uri` and `class_name` are the string `"/*"`** (`create_model.cc:1443` and `:1451`), and every `*` is replaced with the **model class name** (`tableInfo["className"]`, the camelCase derived from the table name — not the table name itself):
+⚠️ The **code defaults of both `resource_uri` and `class_name` are the string `"/*"`** (`create_model.cc:1520` and `:1528`), and every `*` is replaced with the **model class name** (`tableInfo["className"]`, `create_model.cc:1517`, the camelCase derived from the table name — not the table name itself):
 
 | Key | Post-replacement processing | Default result for table `user_info` |
 |----|-----------|------------------------|
-| `resource_uri` | whole string `tolower` (`:1446-1449`) | `/userinfo` |
-| `class_name` | not lowercased; `::` becomes `_` in the file name (`:1451-1456`) | class `UserInfo` (**same name as the model**, not `RestfulUserInfoCtrl`) |
+| `resource_uri` | whole string `tolower` (`:1523-1526`) | `/userinfo` |
+| `class_name` | not lowercased; `::` becomes `_` in the file name (`:1528-1533`) | class `UserInfo` (**same name as the model**, not `RestfulUserInfoCtrl`) |
 
 The example `model.json` (`drogon_ctl/templates/model_json.csp:85-88`) explicitly writes `"resource_uri": "/*"` and `"class_name": "Restful*Ctrl"`, with a comment saying "by default" — that comment only explains the example values: omitting `class_name` falls back to `"/*"`, which yields a controller class named after the model. To get the `Restful*Ctrl` style you must write it out explicitly yourself; likewise the upstream comment "the asterisk stands for the table name" is inaccurate — the actual replacement source is the class name.
 
@@ -82,7 +84,7 @@ MySQL: change model.json to `"rdbms": "mysql"` and **explicitly write `"port": 3
 
 Each table generates `<ClassName>.h` + `<ClassName>.cc` (create_model.cc:491-497). The class name comes from the table name via underscore-to-camelCase conversion (`pay_order` → `PayOrder`, create_model.h:47-79). File headers carry `DO NOT EDIT. This file is generated by drogon_ctl` (templates/model_h.csp:7).
 
-- Namespace `drogon_model::<dbname>` (one extra nesting level for a PG non-public schema).
+- Namespace `drogon_model::<dbname>` by default (customizable in drogon >= v1.9.14 via `model.json` `"namespace"` or `--namespace <name>`, with one extra nesting level for a PG non-public schema).
 - Table metadata is **static members, not macros** — the `TABLE_NAME`/`primaryKey` macros often cited in older material do not exist in this version; per the sources: `Cols::_xxx` column-name constants, `tableName`, `primaryKeyNumber`, `primaryKeyName`, `PrimaryKeyType` (single primary key = column type; multiple primary keys = `std::tuple`, and sqlite3 multi-primary keys clear the auto-increment flag, create_model.cc:887-892).
 - Each column generates `getValueOfXxx()` (returns a default value for NULL) / `getXxx()` (shared_ptr) / `setXxx()`, plus `toJson()`, `validateJsonForCreation/Update()`; relationship tables generate a synchronous `get<TargetClass>(clientPtr)` and a `(clientPtr, rcb, ecb)` callback version (model_h.csp:209-306).
 - In-class friend declarations let `Mapper<T>` / `BaseBuilder` / `CoroMapper` access private members (model_h.csp:308-315). Type-mapping rules live inside the tool (PG `numeric`→`std::string`, `timestamp`→`trantor::Date`, `bytea`→`std::vector<char>`; MySQL `unsigned`→`u` prefix, `tinyint`→`int8_t`, create_model.cc:273-329, 584-648) — this is the fundamental reason they must be generated, never hand-written.

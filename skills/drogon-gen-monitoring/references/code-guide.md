@@ -1,6 +1,6 @@
 # drogon-gen-monitoring Implementation Guide
 
-All drogon-side APIs and behaviors were verified against the drogon v1.9.13 source (lib/inc/drogon/utils/monitoring/*.h, lib/inc/drogon/plugins/PromExporter.h, lib/src/PromExporter.cc, examples/prometheus_example). Citations use the file:line format. Sections that mention `pay-plugin` / `authforge` describe field experience from private repositories; those two repos are not distributed with the plugin, and their line coordinates are **outside the source-verified scope** — treat them as pattern references only, not as verifiable evidence.
+All drogon-side APIs and behaviors were verified against the drogon v1.9.14 source (lib/inc/drogon/utils/monitoring/*.h, lib/inc/drogon/plugins/PromExporter.h, lib/src/PromExporter.cc, examples/prometheus_example). Citations use the file:line format. Sections that mention `pay-plugin` / `authforge` describe field experience from private repositories; those two repos are not distributed with the plugin, and their line coordinates are **outside the source-verified scope** — treat them as pattern references only, not as verifiable evidence.
 
 ## 1. Parameter validation: metric selection
 

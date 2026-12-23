@@ -73,7 +73,8 @@ CPP_RULES: List[Rule] = [
          "ADD_MIDDLEWARE macro does not exist. Use app().registerMiddleware(std::make_shared<YourMiddleware>()) instead.",
          "drogon-gen-middleware"),
     Rule("CPP.003", "error", r"\bMETHOD_LIST_ADD\b",
-         "METHOD_LIST_ADD does not exist. WebSocket controllers use WS_PATH_ADD(path, ...).",
+         "METHOD_LIST_ADD does not exist. WebSocket controllers use WS_PATH_ADD(path, ...) "
+         "or WS_CORO_PATH_ADD(path, ...) (drogon >= v1.9.14).",
          "drogon-gen-websocket"),
     # --- Deprecated APIs ---------------------------------------------------
     Rule("CPP.004", "error", r"\bcreateDbClient\b",
@@ -103,7 +104,7 @@ CPP_RULES: List[Rule] = [
          r"|\w*(?:[Tt]imeout|TIMEOUT)\w*)\s*)?\)",
          "HttpClient synchronous sendRequest(req [, timeout]) has a deadlock assert and must NOT be "
          "called in the event-loop thread / handler. Use the async overload sendRequest(req, callback) "
-         "or sendRequestCoro() (HttpClient.h:133). Calling from your own non-event-loop thread "
+         "or sendRequestCoro() (HttpClient.h:130). Calling from your own non-event-loop thread "
          "(test clients, standalone smoke mains) is legitimate — if so, append "
          "`// drogon-scan-ignore: CPP.007` to the call line.",
          "drogon-gen-http-client"),
@@ -140,6 +141,18 @@ CPP_RULES: List[Rule] = [
          "behavior (it matches Value(const String &)) and yields no JSON object. "
          'Build it explicitly: Json::Value body; body["k"] = "v";',
          "drogon-gen-lambda-handler"),
+    # --- Coroutine inside callback-style WebSocketController (v1.9.14+) ----
+    # Advisory (warning): manual drogon::async_run([]() -> Task<> { co_await ...; })
+    # inside a callback WebSocketController is valid C++20, so never hard-block.
+    # Bounded quantifiers prevent ReDoS on pathological repeated class headers.
+    Rule("CPP.011", "warning",
+         r"\bclass\s+[A-Za-z_]\w*(?:\s+final)?\s*:[^{;]{0,200}\b(?:drogon::)?WebSocketController\s*<[^<>;]{1,120}>[^{;]{0,60}\{[^}]{0,600}?\bco_await\b",
+         "co_await inside a callback-style WebSocketController. In drogon >= 1.9.14, prefer "
+         "deriving from WebSocketCoroController<T> and overriding handleNewMessageCoro / "
+         "handleNewConnectionCoro / handleConnectionClosedCoro (WebSocketController.h:171). "
+         "If you are intentionally bridging via drogon::async_run, append "
+         "`// drogon-scan-ignore: CPP.011`.",
+         "drogon-gen-websocket"),
 ]
 
 # CSP template files (.csp) — tags are case-insensitive in practice, so these
@@ -186,7 +199,7 @@ CSP_RULES: List[Rule] = [
 CONFIG_RULES: List[Rule] = [
     Rule("CFG.001", "warning", r'"password"\s*:|(?<![\w."])password\s*:',
          '"password" found — drogon prefers "passwd"; "password" is only read as a '
-         'fallback when "passwd" is empty (ConfigLoader.cc:551-556, 614-619). '
+         'fallback when "passwd" is empty (ConfigLoader.cc:553-557, 634-639). '
          'Use "passwd" to avoid ambiguity.',
          "drogon-gen-db-config"),
     Rule("CFG.002", "error",
@@ -194,8 +207,8 @@ CONFIG_RULES: List[Rule] = [
          r'|^db_clients[ \t]*:(?:\r?\n[ \t]+(?:-[ \t]+)?[^\r\n]*?)*?'
          r'\r?\n[ \t]+(?:-[ \t]+)?username[ \t]*:',
          '"username" inside db_clients — drogon reads the database user from "user" '
-         '(ConfigLoader.cc:551). Change to "user". NOTE: "username" is the CORRECT key '
-         'in redis_clients (Redis 6.0 ACL, ConfigLoader.cc:614) — do not rename it there.',
+         '(ConfigLoader.cc:552). Change to "user". NOTE: "username" is the CORRECT key '
+         'in redis_clients (Redis 6.0 ACL, ConfigLoader.cc:634) — do not rename it there.',
          "drogon-gen-db-config", re.MULTILINE),
     Rule("CFG.003", "error",
          r'"ssl"\s*:\s*"[^"]*"|(?<![\w."])ssl\s*:\s*["\'][^"\']*["\']',

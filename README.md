@@ -106,7 +106,7 @@ Top-level discipline covers:
 
 ### Code-generation skills (22)
 
-Every skill's `references/code-guide.md` was written against the **drogon v1.9.13 source tree** (not just the docs) — where the official docs disagree with the source, the source wins and the difference is called out.
+Every skill's `references/code-guide.md` was written against the **drogon v1.9.14 source tree** (not just the docs) — where the official docs disagree with the source, the source wins and the difference is called out.
 
 | Skill | Purpose |
 |-------|---------|

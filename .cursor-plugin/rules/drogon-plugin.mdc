@@ -42,7 +42,7 @@ For the tasks below, **proactively invoke the matching skill** — detailed temp
 | Redis config + usage | `drogon-gen-redis-config` | config + singleton/async/error/subscription-leak discipline; `execCommandAsync` dual callbacks, format args, coroutines |
 | General config files | `drogon-setup-config` | listeners/app/SSL/static files/sessions; `custom_config`+`getCustomConfig`, `loadConfigJson`, multi-environment |
 | CMake build | `drogon-gen-cmake` | find_package/ORM/coroutines; Conan 2, `drogon_create_views`, drogon_ctl model integration, MSVC specifics |
-| Coroutine handler/middleware | `drogon-gen-coroutine-handler` | Task/AsyncTask semantics, by-value parameter lifetimes, `forwardCoro` |
+| Coroutine handler/middleware | `drogon-gen-coroutine-handler` | Task/AsyncTask semantics, by-value parameter lifetimes, `forwardCoro` (for coroutine WebSocket controllers use `drogon-gen-websocket`) |
 | Outbound HTTP requests | `drogon-gen-http-client` | async/coroutine/reverse-proxy forward; sync `sendRequest` deadlock protection, timeout |
 | CSP view templates | `drogon-gen-csp-view` | syntax cheat sheet, layouts, HttpViewData; `drogon_ctl create view` pipeline, never concatenate HTML |
 | Filters (request interception) | `drogon-gen-filter` | auth/rate-limit/input validation; `doFilter(fcb,fccb)`, `AutoCreation=false` |
@@ -52,7 +52,7 @@ For the tasks below, **proactively invoke the matching skill** — detailed temp
 | File upload | `drogon-gen-file-upload` | MultiPart parsing + validation + persistence; `setClientMaxBodySize`, path traversal |
 | Streaming upload/download | `drogon-gen-stream` | RequestStream three-callback streaming upload; chunked streaming responses; large files without holding them in memory |
 | Session login/auth | `drogon-gen-session-auth` | login/logout/auth; `changeSessionIdToClient` against fixation, cookie security (HttpOnly/Secure/SameSite) |
-| WebSocket long-lived connections | `drogon-gen-websocket` | WS controller macros, connection management/broadcast, cross-thread send safety, heartbeats |
+| WebSocket long-lived connections | `drogon-gen-websocket` | WS & coroutine WS controllers (`WebSocketCoroController`), macros, connection management/broadcast, cross-thread send safety, heartbeats |
 | Rate limiting | `drogon-gen-rate-limiter` | Hodor plugin config + custom 429; programmatic `RateLimiter`/`SafeRateLimiter`; Redis distributed rate limiting |
 | Monitoring metrics | `drogon-gen-monitoring` | PromExporter plugin + Counter/Gauge/Histogram collection; never hand-write /metrics |
 | Testing | `drogon-gen-test` | DROGON_TEST; assert macros, async tests, CMake registration (`ParseAndAddDrogonTests` only reads a target's SOURCES), custom main and port isolation |
