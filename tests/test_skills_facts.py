@@ -29,7 +29,7 @@ SCAN_GLOBS = ("skills/**/*.md", "CLAUDE.md", "README*.md", "AGENTS.md", "GEMINI.
 
 # token -> 为什么是假的(v1.9.13 实证)
 FORBIDDEN = {
-    "logfile_size": "drogon 无此配置键,真实键是 log_size_limit(ConfigLoader.cc:164)",
+    "logfile_size": "drogon 无此配置键,真实键是 log_size_limit(ConfigLoader.cc:165)",
     "findByCriteria": "Mapper<T> 无此方法(全树 0 命中),真实是 findBy/findOne/findByPrimaryKey",
     "req->getLoop": "HttpRequest 公共接口无 getLoop,按此生成即编译失败",
     ":param": "drogon 路径参数没有冒号语法,占位符是 {} / {N} / {N:name}",
@@ -43,35 +43,35 @@ FORBIDDEN = {
     "setWebSocketMaxMessageSize": "该名字不存在;真实 API 是 setClientMaxWebSocketMessageSize",
     "client->get(": "RedisClient 没有 get/set/lpush 这类命令方法,命令名只能作为字符串参数传入",
     "client->set(": "同上,RedisClient 无按命令命名的成员方法",
-    "throwing an exception triggers rollback": "TransactionImpl 析构无条件 commit(TransactionImpl.cc:37-88),"
+    "throwing an exception triggers rollback": "TransactionImpl 析构无条件 commit(TransactionImpl.cc:90-141),"
                              "照此写法半截失败的批量写会被提交进库",
     "cannot distinguish HTTP methods": "PATH_ADD 的变参位就是 HttpConstraint,simple 控制器可以限定方法"
                        "(HttpControllersRouter.cc:193-225 processSimpleControllerParams)",
     "HttpRequestPtr(const HttpRequestPtr&)": "sync advice 回的是 HttpResponsePtr,"
                                          "返回请求指针的签名不存在(HttpAppFramework.h:356-358)",
-    "Alias for `[[ key ]]`": "{% %} 编译成 C++ 表达式(create_view.cc:537-538),不是按键取值的别名",
+    "Alias for `[[ key ]]`": "{% %} 编译成 C++ 表达式(create_view.cc:262-265),不是按键取值的别名",
     "is valid for variable interpolation only": "同上:单值 {% key %} 走的是表达式而非键查找",
     "must be exactly a single space": "[[ ]] 的键名解析是跳前导空格后截到下一个空格"
-                                   "(create_view.cc:155-164),方括号内并无'必须只有一个空格'的规则",
+                                   "(create_view.cc:237-261),方括号内并无'必须只有一个空格'的规则",
     "recursively scans": "ParseAndAddDrogonTests 只读 target 的 SOURCES 属性"
              "(cmake/ParseAndAddDrogonTests.cmake:74-79),不扫目录",
     "as separate test targets": "它注册的是 ctest 条目(add_test),不是每宏一个可执行目标",
-    "defaults to `Restful*Ctrl`": "class_name 的代码默认值是 \"/*\"(create_model.cc:1451),"
+    "defaults to `Restful*Ctrl`": "class_name 的代码默认值是 \"/*\"(create_model.cc:1528),"
                         "`Restful*Ctrl` 只是模板示例里的显式值",
-    "replaced with the table name": "`*` 替换的是模型类名 tableInfo[\"className\"](create_model.cc:1443-1456),不是表名",
+    "replaced with the table name": "`*` 替换的是模型类名 tableInfo[\"className\"](create_model.cc:1517-1530),不是表名",
     "examples/pay-server": "drogon v1.9.13 的 examples/ 下没有 pay-server 目录(该目录共 15 个示例子目录,无此项),"
                            "把它写成 drogon 路径等于给出用户永远打不开的证据坐标",
     # —— 以下为补审组 E/F/G(余下 11 个技能)实证后的新增项 ——
-    "connections (default 10)": "db_clients 的 connection_number 默认是 1(ConfigLoader.cc:557 "
+    "connections (default 10)": "db_clients 的 connection_number 默认是 1(ConfigLoader.cc:558 "
                       "`client.get(\"connection_number\", 1)`),照'默认 10'理解会以为不写就有 10 条连接",
-    "`connection_number` must be 1": "SQLite 并无此约束:DbClientImpl.cc:87-96 按 numberOfConnections_ 建 N 条连接,"
+    "`connection_number` must be 1": "SQLite 并无此约束:DbClientImpl.cc:97-106 按 numberOfConnections_ 建 N 条连接,"
                                    "只是 loops 被压成 1(:62-67)并由 SharedMutex 串行——说成'必须为 1'是把合法配置判成非法",
-    "throws when the connection fails": "loadConfigFile 抛的 runtime_error 全是配置文件层面错误(ConfigLoader.cc:113/117/124/139/301),"
+    "throws when the connection fails": "loadConfigFile 抛的 runtime_error 全是配置文件层面错误(ConfigLoader.cc:114/117/124/139/301),"
                   "数据库连不上发生在运行期,try/catch 拦不到",
     "trantor::EventLoop::TimerId": "trantor 的 TimerId 是命名空间级别名 `using TimerId = uint64_t`"
                                    "(trantor/net/EventLoop.h:40),EventLoop 内没有嵌套别名,照抄即编译失败",
     'forwardCoro(req, "backend.example.com:8080")': "hostString 必须以 http:// 或 https:// 开头,"
-                                                   "否则 HttpClientImpl.cc:171-184 直接 return,域名/端口都不设置——静默失败",
+                                                   "否则 HttpClientImpl.cc:175-188 直接 return,域名/端口都不设置——静默失败",
     'getOptional<bool>("loggedIn")': "同文档的 login 模板只写 userId、logout 只 erase userId,"
                                      "从没写过 loggedIn 这个键;Session.h:81-91 键不存在即返回 nullopt,照抄后门禁永远 401",
     "std::vector<HttpFile>& getFiles()": "真实签名带尾部 const:MultiPart.h:131 "
@@ -112,11 +112,11 @@ REQUIRED = [
     ("skills/drogon-gen-test/references/code-guide.md", "ParseAndAddDrogonTests.cmake:74-79"),
     ("skills/drogon-gen-test/references/code-guide.md", "enable_testing()"),
     ("skills/drogon-gen-orm-model/references/code-guide.md", "create_model.cc:1520"),
-    ("skills/drogon-gen-orm-crud/references/code-guide.md", "TransactionImpl.cc:37-88"),
+    ("skills/drogon-gen-orm-crud/references/code-guide.md", "TransactionImpl.cc:90-141"),
     ("skills/drogon-create-controller/references/code-guide.md", "create_controller.cc:26-57"),
     ("skills/drogon-create-controller/references/code-guide.md", "HttpSimpleController.h:27"),
-    ("skills/drogon-setup-config/references/code-guide.md", "ConfigLoader.cc:168-184"),
-    ("skills/drogon-setup-config/references/code-guide.md", "ConfigLoader.cc:266"),
+    ("skills/drogon-setup-config/references/code-guide.md", "ConfigLoader.cc:169-185"),
+    ("skills/drogon-setup-config/references/code-guide.md", "ConfigLoader.cc:267"),
     ("skills/drogon-setup-config/references/code-guide.md", "bytesSize"),
     ("skills/drogon-gen-websocket/references/code-guide.md", "ConfigLoader.cc:489-497"),
     ("skills/drogon-gen-session-auth/references/code-guide.md", "no `operator[]` at all"),

@@ -7,9 +7,9 @@ Extract from user input:
 - `listen_address`: listen address (default `127.0.0.1`)
 - `listen_port`: listen port (required)
 - `enable_https`: whether to enable SSL (default `false`)
-- `enable_session`: whether to enable session (default `true`; **drogon's own default is `false`**, `ConfigLoader.cc:266` — for the "generate a web service" scenario this skill raises it to `true`, and the key must be written explicitly on generation)
-- `number_of_threads`: event loop thread count (default `0`; on the drogon side the key priority is `threads_num` → default 1, and `number_of_threads` is only read when `threads_num` is 1, `ConfigLoader.cc:251-255`)
-- `log_level`: log level (this skill defaults to `INFO`; **drogon only accepts `TRACE`/`DEBUG`/`INFO`/`WARN`**, the source default is `DEBUG`, `ConfigLoader.cc:168-184` — writing `ERROR`/`FATAL` raises no error but `setLogLevel` is **never** called, so the level stays at trantor's built-in default)
+- `enable_session`: whether to enable session (default `true`; **drogon's own default is `false`**, `ConfigLoader.cc:267` — for the "generate a web service" scenario this skill raises it to `true`, and the key must be written explicitly on generation)
+- `number_of_threads`: event loop thread count (default `0`; on the drogon side the key priority is `threads_num` → default 1, and `number_of_threads` is only read when `threads_num` is 1, `ConfigLoader.cc:252-256`)
+- `log_level`: log level (this skill defaults to `INFO`; **drogon only accepts `TRACE`/`DEBUG`/`INFO`/`WARN`**, the source default is `DEBUG`, `ConfigLoader.cc:169-185` — writing `ERROR`/`FATAL` raises no error but `setLogLevel` is **never** called, so the level stays at trantor's built-in default)
 
 ## JSON template
 
@@ -80,29 +80,30 @@ Prefer environment-variable overrides (`setenv()` before `loadConfigFile`) or mu
 
 ## Config key semantics (frequent pitfalls)
 
-- `listeners[].https` must be a **boolean** `true/false` (not a string); an HTTPS listener also requires `cert` / `key` (`ConfigLoader.cc:652-653`). There is also a top-level global `ssl` block (`ConfigLoader.cc:705`).
-- `client_max_body_size`: request body size limit; the value is a **string** such as `"1M"`/`"20M"` (`ConfigLoader.cc:467`); it must be raised for file-upload scenarios; the equivalent code API is `app().setClientMaxBodySize(bytes)`.
+- `listeners[].https` must be a **boolean** `true/false` (not a string); an HTTPS listener also requires `cert` / `key` (`ConfigLoader.cc:664-665`). There is also a top-level global `ssl` block (`ConfigLoader.cc:717`).
+- `client_max_body_size`: request body size limit; the value is a **string** such as `"1M"`/`"20M"` (`ConfigLoader.cc:468`); it must be raised for file-upload scenarios; the equivalent code API is `app().setClientMaxBodySize(bytes)`.
   - ⚠️ This value is parsed by `bytesSize()` (`ConfigLoader.cc:43-107`): a trailing `K/M/G/T` (either case) converts to bytes, and a trailing digit is accepted as plain bytes. In drogon **v1.9.14** (`:84`), `'6'` was added to the digit whitelist (fixing the v1.9.13 bug where pure-digit values ending in 6 such as `"1048576"` failed config loading). **Still prefer `K`/`M`/`G` suffixes** (`"1M"` instead of `"1048576"`) for readability and v1.9.13 portability.
   - Only an **empty string** (i.e. JSON `null`, whose `asString()` returns `""`) means unlimited (`:45-48` sets `size` to `size_t(-1)`); do not expect "a numeric type to automatically mean unlimited".
 - The connection-count keys are `max_connections` / `max_connections_per_ip` (**not** `max_connection_num`).
 - **Never** emit wrong key names: `threads`, `num_threads`, `enable_sessions` (the correct one is `enable_session`), `max_connection_num`.
 - **Never** write booleans as strings.
+- **`RealIpResolver` plugin (drogon >= v1.9.14)**: `drogon::plugin::RealIpResolver` supports **IPv6** addresses and CIDRs alongside IPv4 in `trusted_proxies` (`lib/inc/drogon/plugins/RealIpResolver.h:22, 63-87`, `#2598`).
 
 ## HTTPS listener full fields (verified against source, v1.9.14)
 
-All fields of each object in the `listeners[]` array (source `ConfigLoader.cc:642-674` `loadListeners`, ground truth `config.example.json:15-38`):
+All fields of each object in the `listeners[]` array (source `ConfigLoader.cc:666-686` `loadListeners`, ground truth `config.example.json:15-38`):
 
 | Field | Type | Default | Source | Meaning |
 |------|------|--------|------|------|
-| `address` | string | `"0.0.0.0"` | `ConfigLoader.cc:649` | listen IP |
-| `port` | integer | `0` | `ConfigLoader.cc:650` | listen port |
-| `https` | **boolean** | `false` | `ConfigLoader.cc:651` | whether to enable TLS |
-| `cert` | string | `""` | `ConfigLoader.cc:652` | certificate path; **when empty, falls back to the global `ssl` block** |
-| `key` | string | `""` | `ConfigLoader.cc:653` | private key path; falls back to the global `ssl` block when empty |
-| `use_old_tls` | boolean | `false` | `ConfigLoader.cc:654` | allow TLS1.0/1.1 |
-| `ssl_conf` | array | none | `ConfigLoader.cc:656-669` | 1- or 2-element tuples, passed to `SSL_CONF_cmd` |
+| `address` | string | `"0.0.0.0"` | `ConfigLoader.cc:661` | listen IP |
+| `port` | integer | `0` | `ConfigLoader.cc:662` | listen port |
+| `https` | **boolean** | `false` | `ConfigLoader.cc:663` | whether to enable TLS |
+| `cert` | string | `""` | `ConfigLoader.cc:664` | certificate path; **when empty, falls back to the global `ssl` block** |
+| `key` | string | `""` | `ConfigLoader.cc:665` | private key path; falls back to the global `ssl` block when empty |
+| `use_old_tls` | boolean | `false` | `ConfigLoader.cc:666` | allow TLS1.0/1.1 |
+| `ssl_conf` | array | none | `ConfigLoader.cc:668-681` | 1- or 2-element tuples, passed to `SSL_CONF_cmd` |
 
-Top-level global `ssl` block (source `ConfigLoader.cc:676-699` `loadSSL`, `config.example.json:5-14`):
+Top-level global `ssl` block (source `ConfigLoader.cc:688-711` `loadSSL`, `config.example.json:5-14`):
 - `cert` (`:681`), `key` (`:680`): global certificate/private key, used by HTTPS listeners whose `cert`/`key` are empty
 - `conf`: array of 1-2 element tuples (e.g. `["Options", "-SessionTicket"]`)
 
@@ -130,33 +131,33 @@ Full example (HTTP + HTTPS dual listeners):
 ```
 
 Discipline:
-- `ssl_conf` / `conf` elements must be 1- or 2-element arrays, otherwise `LOG_FATAL` + `abort` (`ConfigLoader.cc:660-665`).
+- `ssl_conf` / `conf` elements must be 1- or 2-element arrays, otherwise `LOG_FATAL` + `abort` (`ConfigLoader.cc:672-677`).
 - **Never** write only `"https": true` without any certificate (listener-level or global, one of the two); startup errors out.
-- Equivalent code API: `app().addListener(addr, port, useSSL, cert, key, useOldTLS, sslConfCmds)` (the call form at `ConfigLoader.cc:671-672`).
+- Equivalent code API: `app().addListener(addr, port, useSSL, cert, key, useOldTLS, sslConfCmds)` (the call form at `ConfigLoader.cc:683-684`).
 
 ## Static file serving configuration (verified against source, v1.9.14)
 
-Everything lives in the `app` section (source `ConfigLoader.cc:246-530` `loadApp`, field names per `config.example.json:116-187`):
+Everything lives in the `app` section (source `ConfigLoader.cc:247-531` `loadApp`, field names per `config.example.json:123-194`):
 
 | Field | Type | Default | Source | Meaning |
 |------|------|--------|------|------|
-| `document_root` | string | `"./"` | `ConfigLoader.cc:281-284` | static files root directory |
-| `home_page` | string | `"index.html"` | `ConfigLoader.cc:499` | home page file served for `/` |
-| `use_implicit_page` | boolean | `true` | `ConfigLoader.cc:500-501` | implicitly serve the implicit page on directory access |
-| `implicit_page` | string | `"index.html"` | `ConfigLoader.cc:502-503` | implicit page file name |
-| `upload_path` | string | `"uploads"` | `ConfigLoader.cc:306-307` | upload save directory (relative to `document_root`) |
-| `static_file_headers` | array | none | `ConfigLoader.cc:286-304` | extra response headers for static files |
-| `static_files_cache_time` | integer | `5` | `ConfigLoader.cc:446-447` | cache seconds: `0` = cache forever, **negative = no caching** |
-| `file_types` | array | built-in list | `ConfigLoader.cc:309-319` | extensions allowed for download |
-| `mime` | object | none | `ConfigLoader.cc:504-523` | extension → extra MIME mapping |
-| `locations` | array | none | `ConfigLoader.cc:321-373` | static file locations by URI prefix |
-| `gzip_static` | boolean | `true` | `ConfigLoader.cc:463-464` | prefer serving the matching `.gz` file |
-| `br_static` | boolean | `true` | `ConfigLoader.cc:465-466` | prefer serving the matching `.br` file |
-| `use_sendfile` | boolean | `true` | `ConfigLoader.cc:440-441` | send static files with `sendfile()` |
+| `document_root` | string | `"./"` | `ConfigLoader.cc:282-285` | static files root directory |
+| `home_page` | string | `"index.html"` | `ConfigLoader.cc:500` | home page file served for `/` |
+| `use_implicit_page` | boolean | `true` | `ConfigLoader.cc:501-502` | implicitly serve the implicit page on directory access |
+| `implicit_page` | string | `"index.html"` | `ConfigLoader.cc:503-504` | implicit page file name |
+| `upload_path` | string | `"uploads"` | `ConfigLoader.cc:307-308` | upload save directory (relative to `document_root`) |
+| `static_file_headers` | array | none | `ConfigLoader.cc:287-305` | extra response headers for static files |
+| `static_files_cache_time` | integer | `5` | `ConfigLoader.cc:447-448` | cache seconds: `0` = cache forever, **negative = no caching** |
+| `file_types` | array | built-in list | `ConfigLoader.cc:310-320` | extensions allowed for download |
+| `mime` | object | none | `ConfigLoader.cc:505-524` | extension → extra MIME mapping |
+| `locations` | array | none | `ConfigLoader.cc:322-374` | static file locations by URI prefix |
+| `gzip_static` | boolean | `true` | `ConfigLoader.cc:464-465` | prefer serving the matching `.gz` file |
+| `br_static` | boolean | `true` | `ConfigLoader.cc:466-467` | prefer serving the matching `.br` file |
+| `use_sendfile` | boolean | `true` | `ConfigLoader.cc:441-442` | send static files with `sendfile()` |
 
 **Note**: **`enable_static_file_cache` is not a real field** — the key exists neither in `config.example.json` nor in `ConfigLoader.cc`; the cache switch is controlled by the value of `static_files_cache_time` (`0` forever / negative disables). **Never** generate that key name.
 
-Full `static_file_headers` example (must be an array of `name`/`value` objects, otherwise throws `std::runtime_error`, `ConfigLoader.cc:299-303`):
+Full `static_file_headers` example (must be an array of `name`/`value` objects, otherwise throws `std::runtime_error`, `ConfigLoader.cc:300-304`):
 
 ```json
 "app": {
@@ -172,7 +173,7 @@ Full `static_file_headers` example (must be an array of `name`/`value` objects, 
 
 ## custom_config and getCustomConfig
 
-The top-level `custom_config` section of `config.json` (`config.example.json:348-358`) is reserved for application-specific configuration; ConfigLoader does not parse its contents, and the app reads it via `app().getCustomConfig()` — implemented as `jsonConfig_["custom_config"]` (`HttpAppFrameworkImpl.h:56`).
+The top-level `custom_config` section of `config.json` (`config.example.json:355-365`) is reserved for application-specific configuration; ConfigLoader does not parse its contents, and the app reads it via `app().getCustomConfig()` — implemented as `jsonConfig_["custom_config"]` (`HttpAppFrameworkImpl.h:56`).
 
 How to write it in config.json:
 
@@ -325,4 +326,4 @@ The following is **this skill's** validation of its input parameters (`format` /
 - `log_level` is not a valid log level: return an error message
 - File write fails: return an error message
 
-drogon itself does **not** do this validation for you: `ConfigLoader.cc:168` reads `log_level` (source default `DEBUG`), and `:169-184` only matches the four strings `TRACE`/`DEBUG`/`INFO`/`WARN` — there is no `else` branch and no `ERROR`/`FATAL` branch. When you write `ERROR`, `setLogLevel` is never called at all, the level stays at trantor's built-in default, and no error is reported. So invalid values must be rejected at config-generation time.
+drogon itself does **not** do this validation for you: `ConfigLoader.cc:169` reads `log_level` (source default `DEBUG`), and `:169-184` only matches the four strings `TRACE`/`DEBUG`/`INFO`/`WARN` — there is no `else` branch and no `ERROR`/`FATAL` branch. When you write `ERROR`, `setLogLevel` is never called at all, the level stays at trantor's built-in default, and no error is reported. So invalid values must be rejected at config-generation time.

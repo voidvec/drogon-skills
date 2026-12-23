@@ -51,7 +51,7 @@ Timing chain (`HttpAppFrameworkImpl.cc:608-693` `run()` + `PluginsManager.cc`):
 3. **initialize (depth-first)**: `plugin->initialize()` is called in declaration order (`PluginsManager.cc:82-87`); `initialize()` recursively initializes dependencies first, then calls `initAndStart(config_)`; a circular dependency goes straight to `LOG_FATAL` + `abort` (`Plugin.h:40-63`).
 4. **Resources available at the run stage**: when `initAndStart` executes, the DB/Redis clients already exist — `createDbClients`/`createRedisClients` in `run()` (`HttpAppFrameworkImpl.cc:631-632`) run **before** `initializeAllPlugins` (`:663`); therefore `app().getDbClient()` is usable inside `initAndStart` (pay-plugin field experience). But ordinary business code must **not** fetch clients before `run()`.
 5. **BeginningAdvice stage**: after all plugins are initialized, routing init runs, then `getLoop()->queueInLoop` executes all BeginningAdvices in sequence, and finally `startListening()` (`HttpAppFrameworkImpl.cc:676-686`) — see "Initialization ordering" below.
-6. **shutdown()**: on application exit, `app().quit()` destroys the components inside the main loop in **reverse** initialization order (`HttpAppFrameworkImpl.cc:1034-1056`): `stopListening` → routing reset → **`pluginsManagerPtr_.reset()` (triggers `~PluginsManager`, which calls `shutdown()` on each plugin in reverse initialization order, `PluginsManager.cc:20-29`)** → Redis/DB manager reset → loop quit. Two corollaries:
+6. **shutdown()**: on application exit, `app().quit()` destroys the components inside the main loop in **reverse** initialization order (`HttpAppFrameworkImpl.cc:1053-1075`): `stopListening` → routing reset → **`pluginsManagerPtr_.reset()` (triggers `~PluginsManager`, which calls `shutdown()` on each plugin in reverse initialization order, `PluginsManager.cc:20-29`)** → Redis/DB manager reset → loop quit. Two corollaries:
    - inside `shutdown()` the DB/Redis clients are **still safe to use** for final cleanup (they are destroyed after the plugins);
    - `shutdown()` runs on the **main event loop thread**; blocking is forbidden there too.
 
@@ -226,7 +226,7 @@ void ${plugin_name}::shutdown()
 Disciplines:
 - `invalidateTimer` **must** be called on the loop that owns the timer (a timer on the worker is invalidated on the workerLoop).
 - Drain with a `std::promise` + `runInLoop` sentinel (pay-plugin field experience); **never** guess when tasks finish with `sleep`/spin counting.
-- `shutdown()` runs on the main loop thread (`HttpAppFrameworkImpl.cc:1034-1056`); the drain `wait()` must take bounded time (worker tasks should all be short), otherwise the teardown hangs.
+- `shutdown()` runs on the main loop thread (`HttpAppFrameworkImpl.cc:1053-1075`); the drain `wait()` must take bounded time (worker tasks should all be short), otherwise the teardown hangs.
 
 ## Loss of DrObject auto-registration in static libraries (the ensureLinked remedy)
 

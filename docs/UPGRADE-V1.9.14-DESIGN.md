@@ -19,7 +19,7 @@
 | `drogon-gen-cmake` | `CMakeLists.txt:12, 19-25, 200-211, 242-246`: `DROGON_USE_BOOST_UUID` option, `jsoncpp` CONFIG mode + `USE_STATIC_LIBS_ONLY` (`jsoncpp_static`), `DEFAULT_SOURCE_EXTENSION`/`DEFAULT_HEADER_EXTENSION` | Document `DROGON_USE_BOOST_UUID` and `USE_STATIC_LIBS_ONLY` jsoncpp static linking; update Conan example `drogon/1.9.13` → `drogon/1.9.14` |
 | `drogon-gen-test` | `lib/src/drogon_test.cc:66, 151-175`: batch test selection via `-r <test1> <test2> ...` (validates all names before running, rejects duplicates); test runner returns normally instead of calling `exit()`; `DROGON_TEST_NOINLINE` compile-time speedup | Document batch `-r <tests...>` selection and return-vs-exit improvement |
 | `drogon-setup-config` & `drogon-gen-plugin` | `ConfigLoader.cc:84` (`bytesSize` bug for numbers ending in `6` fixed); NUL static path & `CL+TE` request rejection; `RealIpResolver` IPv6 support (`#2598`) | Update `ConfigLoader.cc` line citations and note `RealIpResolver` IPv6 support |
-| `drogon-gen-redis-config` & `drogon-create-controller` | Redis reconnect hostname re-resolution (`#2548`) & `POLLERR` spin fix (`#2608`); `drogon_ctl` `-se`/`-he` flags; invalid integer path params return `400` (`#2558`) | Update `create_controller.cc:26` citation, note `-se`/`-he`, and document `400` on invalid integer path params |
+| `drogon-gen-redis-config` & `drogon-create-controller` | Redis reconnect hostname re-resolution (`#2548`) & `POLLERR` spin fix (`#2608`); `drogon_ctl` `-se`/`-he` flags; invalid integer path params return `400` (`#2551`, PR `#2558`) | Update `create_controller.cc:26` citation, note `-se`/`-he`, and document `400` on invalid integer path params |
 
 ## 2. Source Coordinate Re-Anchoring (`v1.9.13` → `v1.9.14`)
 
@@ -43,7 +43,7 @@ All shifted `file:line` citations verified against `refs/tags/v1.9.14`:
 ### 3.1 New Rule `CPP.011` (Advisory, Symmetric to `CPP.006`)
 - **ID / Severity / Guide**: `CPP.011` / `"warning"` / `"drogon-gen-websocket"`
   - **Why `warning` (not `error`)**: In Drogon v1.9.14, `WebSocketCoroController` itself bridges `void` callbacks via `drogon::async_run([]() mutable -> Task<> { co_await ...; })`. A callback-style `WebSocketController` using `drogon::async_run` is valid C++20, so `CPP.011` stays advisory (`warning`, never blocking Antigravity `PreToolUse` `deny`) and suggests migrating to `WebSocketCoroController<T>` or adding `// drogon-scan-ignore: CPP.011`.
-- **Pattern** (bounded, ReDoS-safe, supports optional `final`, multiple inheritance, optional `drogon::`, `, false`, and never matches `WebSocketCoroController`):
+- **Pattern** (bounded, ReDoS-safe, supports optional `final`, multiple inheritance, optional `drogon::`, `, false`, and never matches `WebSocketCoroController`; known advisory trade-off: `[^}]{0,600}?` misses `co_await` beyond 600 chars from class `{` or after a preceding method's `}`):
   ```python
   r"\bclass\s+[A-Za-z_]\w*(?:\s+final)?\s*:[^{;]{0,200}\b(?:drogon::)?WebSocketController\s*<[^<>;]{1,120}>[^{;]{0,60}\{[^}]{0,600}?\bco_await\b"
   ```

@@ -6,12 +6,12 @@ All command-line parameters and model.json fields were verified against the drog
 
 Check each item before generating; stop and report at the first failure — never guess defaults:
 
-- `db_type` can only be `postgresql` / `mysql` / `sqlite3` (`createModel` reads `rdbms` and dispatches after lowercasing at create_model.cc:964-968; when none of the three match it falls into the final else: create_model.cc:1308-1312 prints "Does not support <dbType>" and exit(1)).
-- PG/MySQL: `dbname` and `user` are required; the tool exit(1)s when empty (create_model.cc:1014-1028); `host` defaults to `127.0.0.1`; **MySQL's `port` default is also 5432** (create_model.cc:1125) — MySQL must explicitly write `"port": 3306`.
-- SQLite3: `filename` is required (create_model.cc:1230-1236).
-- Both password keys `passwd` and `password` are accepted, with `passwd` taking precedence (create_model.cc:1029-1033).
-- The database account needs table read permission: with insufficient PG privileges the tool prints "please check privileges on the table" per table (create_model.cc:254-257).
-- `model.json` must exist inside the model directory; missing / unreadable / malformed JSON each report an error and exit (create_model.cc:1327-1366).
+- `db_type` can only be `postgresql` / `mysql` / `sqlite3` (`createModel` reads `rdbms` and dispatches after lowercasing at create_model.cc:1012-1016; when none of the three match it falls into the final else: create_model.cc:1369-1373 prints "Does not support <dbType>" and exit(1)).
+- PG/MySQL: `dbname` and `user` are required; the tool exit(1)s when empty (create_model.cc:1063-1081); `host` defaults to `127.0.0.1`; **MySQL's `port` default is also 5432** (create_model.cc:1178) — MySQL must explicitly write `"port": 3306`.
+- SQLite3: `filename` is required (create_model.cc:1287-1293).
+- Both password keys `passwd` and `password` are accepted, with `passwd` taking precedence (create_model.cc:1082-1086).
+- The database account needs table read permission: with insufficient PG privileges the tool prints "please check privileges on the table" per table (create_model.cc:293-296).
+- `model.json` must exist inside the model directory; missing / unreadable / malformed JSON each report an error and exit (create_model.cc:1388-1427).
 
 ## 2. drogon_ctl create model Usage (source-verified)
 
@@ -32,11 +32,11 @@ Command form: `drogon_ctl create model [options] <model directory>...`, where `<
 
 - **Whole-database generation**: with `"tables": []` (empty array or absent) all tables in the database are enumerated; filling in a table-name array generates only the specified tables, with names uniformly lowercased.
 - **Relationship mapping (the real form of --r)**: the model.json `relationships` section; moreover drogon v1.9.14 **auto-detects foreign keys** — PG/MySQL/SQLite3 query information_schema / `PRAGMA foreign_key_list` respectively and automatically append bidirectional "has one" relationships (auto-disambiguating duplicate target tables via `target_table_alias` in v1.9.14), with explicitly configured user entries taking precedence.
-- **Restful controllers (the real form of --restful)**: the model.json `restful_api_controllers` section with `enabled: true` (create_model.cc:1428-1605).
+- **Restful controllers (the real form of --restful)**: the model.json `restful_api_controllers` section with `enabled: true` (create_model.cc:1505-1682).
 
 ### Key model.json fields
 
-Connection: `rdbms` / `host` / `port` / `dbname` / `user` / `passwd` (or `password`) / `client_encoding`; PG-only `schema` (defaults to `public`; when not public the generated code nests one extra same-named namespace, create_model.cc:241-244).
+Connection: `rdbms` / `host` / `port` / `dbname` / `user` / `passwd` (or `password`) / `client_encoding`; PG-only `schema` (defaults to `public`; when not public the generated code nests one extra same-named namespace, create_model.cc:280-283).
 
 Relationship mapping (field validation at create_model.h:211-281; full boilerplate in templates/model_json.csp):
 
@@ -56,7 +56,7 @@ Relationship mapping (field validation at create_model.h:211-281; full boilerpla
 
 `type` takes `has one` / `has many` / `many to many`; `many to many` also requires `pivot_table: {table_name, original_key, target_key}`; optional `original_table_alias` / `target_table_alias` rename the generated methods. Column value read/write conversion uses the `convert` section (`after_db_read` / `before_db_write` / `includes`, create_model.h:138-209).
 
-Restful controller section: `enabled`, `resource_uri`, `class_name`, `filters` array, `db_client` (`name`/`is_fast`, must match the application config), `directory` (defaults to `controllers`), `generate_base_only` (when true only the `*Base` classes are generated, avoiding overwriting custom subclasses, create_model.cc:1552-1575).
+Restful controller section: `enabled`, `resource_uri`, `class_name`, `filters` array, `db_client` (`name`/`is_fast`, must match the application config), `directory` (defaults to `controllers`), `generate_base_only` (when true only the `*Base` classes are generated, avoiding overwriting custom subclasses, create_model.cc:1629-1652).
 
 ⚠️ The **code defaults of both `resource_uri` and `class_name` are the string `"/*"`** (`create_model.cc:1520` and `:1528`), and every `*` is replaced with the **model class name** (`tableInfo["className"]`, `create_model.cc:1517`, the camelCase derived from the table name — not the table name itself):
 
@@ -82,12 +82,12 @@ MySQL: change model.json to `"rdbms": "mysql"` and **explicitly write `"port": 3
 
 ## 3. Generated Artifact Structure and Conventions
 
-Each table generates `<ClassName>.h` + `<ClassName>.cc` (create_model.cc:491-497). The class name comes from the table name via underscore-to-camelCase conversion (`pay_order` → `PayOrder`, create_model.h:47-79). File headers carry `DO NOT EDIT. This file is generated by drogon_ctl` (templates/model_h.csp:7).
+Each table generates `<ClassName>.h` + `<ClassName>.cc` (create_model.cc:530-536). The class name comes from the table name via underscore-to-camelCase conversion (`pay_order` → `PayOrder`, create_model.h:47-79). File headers carry `DO NOT EDIT. This file is generated by drogon_ctl` (templates/model_h.csp:7).
 
 - Namespace `drogon_model::<dbname>` by default (customizable in drogon >= v1.9.14 via `model.json` `"namespace"` or `--namespace <name>`, with one extra nesting level for a PG non-public schema).
-- Table metadata is **static members, not macros** — the `TABLE_NAME`/`primaryKey` macros often cited in older material do not exist in this version; per the sources: `Cols::_xxx` column-name constants, `tableName`, `primaryKeyNumber`, `primaryKeyName`, `PrimaryKeyType` (single primary key = column type; multiple primary keys = `std::tuple`, and sqlite3 multi-primary keys clear the auto-increment flag, create_model.cc:887-892).
-- Each column generates `getValueOfXxx()` (returns a default value for NULL) / `getXxx()` (shared_ptr) / `setXxx()`, plus `toJson()`, `validateJsonForCreation/Update()`; relationship tables generate a synchronous `get<TargetClass>(clientPtr)` and a `(clientPtr, rcb, ecb)` callback version (model_h.csp:209-306).
-- In-class friend declarations let `Mapper<T>` / `BaseBuilder` / `CoroMapper` access private members (model_h.csp:308-315). Type-mapping rules live inside the tool (PG `numeric`→`std::string`, `timestamp`→`trantor::Date`, `bytea`→`std::vector<char>`; MySQL `unsigned`→`u` prefix, `tinyint`→`int8_t`, create_model.cc:273-329, 584-648) — this is the fundamental reason they must be generated, never hand-written.
+- Table metadata is **static members, not macros** — the `TABLE_NAME`/`primaryKey` macros often cited in older material do not exist in this version; per the sources: `Cols::_xxx` column-name constants, `tableName`, `primaryKeyNumber`, `primaryKeyName`, `PrimaryKeyType` (single primary key = column type; multiple primary keys = `std::tuple`, and sqlite3 multi-primary keys clear the auto-increment flag, create_model.cc:934-939).
+- Each column generates `getValueOfXxx()` (returns a default value for NULL) / `getXxx()` (shared_ptr) / `setXxx()`, plus `toJson()`, `validateJsonForCreation/Update()`; relationship tables generate a synchronous `get<TargetClass>(clientPtr)` and a `(clientPtr, rcb, ecb)` callback version (model_h.csp:215-312).
+- In-class friend declarations let `Mapper<T>` / `BaseBuilder` / `CoroMapper` access private members (model_h.csp:314-321). Type-mapping rules live inside the tool (PG `numeric`→`std::string`, `timestamp`→`trantor::Date`, `bytea`→`std::vector<char>`; MySQL `unsigned`→`u` prefix, `tinyint`→`int8_t`, create_model.cc:312-368, 627-691) — this is the fundamental reason they must be generated, never hand-written.
 - **Customization discipline**: put business logic in a separate Repository/service layer (authforge's Postgres*Repository pattern) or wrapper classes; never touch the generated files. Re-run the generation command after table changes; the authforge flow is "backup to models_backup/ (gitignored) → regenerate → mv the headers into the include/ directory" (scripts/backend/generate-models.sh).
 
 ## 4. CMake Integration
@@ -132,7 +132,7 @@ endif()
 | Directly editing generated .h/.cc | The file header explicitly says DO NOT EDIT; regeneration overwrites outright and hand edits are lost (authforge CMake comment, verbatim: "regeneration would lose any hand-edit"); customization always goes through wrapper/Repository layers |
 | Putting the generated directory under manual test coverage or a WERROR gate | pay-plugin: the model OBJECT library carries no WERROR gate and no gcov; authforge: suppress warnings per source file, never lower the whole target's warning level for this |
 | Forgetting to add the model .cc files to CMake | Static constants like `Cols::_xxx` and the Mapper<T> explicit instantiations are all defined in the generated .cc; omitting them means undefined references |
-| Custom restful subclasses without `generate_base_only` | Regeneration overwrites `*Base.h/.cc` and triggers overwrite confirmations for existing custom subclasses (create_model.cc:1552-1575); scripted runs can easily delete custom code by mistake |
+| Custom restful subclasses without `generate_base_only` | Regeneration overwrites `*Base.h/.cc` and triggers overwrite confirmations for existing custom subclasses (create_model.cc:1629-1652); scripted runs can easily delete custom code by mistake |
 
 ## Mapper<T> Minimal Example (callback-style)
 
@@ -151,4 +151,4 @@ mapper.findOne(Criteria(PayOrder::Cols::_order_no,
     [](const DrogonDbException &e) { LOG_ERROR << e.base().what(); });
 ```
 
-Callback types: `SingleRowCallback = std::function<void(T)>` (Mapper.h:254); `ExceptionCallback = std::function<void(const DrogonDbException &)>` (DbClient.h:41). When the row count is not exactly one, `findOne` goes to the exception callback (UnexpectedRows).
+Callback types: `SingleRowCallback = std::function<void(T)>` (Mapper.h:254); `ExceptionCallback = std::function<void(const DrogonDbException &)>` (DbClient.h:42). When the row count is not exactly one, `findOne` goes to the exception callback (UnexpectedRows).

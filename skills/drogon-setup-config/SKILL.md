@@ -20,7 +20,7 @@ When creating a new drogon project or updating its configuration file, use this 
 - `enable_https`: whether to enable SSL (`true`/`false`, default `false`)
 - `enable_session`: whether to enable session (`true`/`false`; this skill defaults to `true`; drogon's own default is `false`, so the key must be written explicitly)
 - `number_of_threads`: event loop thread count (`0` = CPU hardware concurrency)
-- `log_level`: log level (only `TRACE`/`DEBUG`/`INFO`/`WARN` are accepted; this skill defaults to `INFO`, while **drogon's own default `DEBUG`** is the framework behavior, `ConfigLoader.cc:168`. `ERROR`/`FATAL` are not valid values: they are written without any error and just silently ignored)
+- `log_level`: log level (only `TRACE`/`DEBUG`/`INFO`/`WARN` are accepted; this skill defaults to `INFO`, while **drogon's own default `DEBUG`** is the framework behavior, `ConfigLoader.cc:169`. `ERROR`/`FATAL` are not valid values: they are written without any error and just silently ignored)
 
 ## Output
 

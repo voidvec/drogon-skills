@@ -10,12 +10,12 @@ Targeting drogon v1.9.14; all macros/APIs are checked against the source (citati
 
 ## 2. Controller skeleton (source-checked)
 
-The macros are defined in `lib/inc/drogon/WebSocketController.h:27-33` — they are `WS_PATH_LIST_BEGIN`/`WS_PATH_LIST_END`; `WS_PATH_BEGIN`, `WS_LIST_END`, `WS_CONN_LIST_BEGIN`/`WS_CONN_END` **do not exist** (repo-wide grep is empty; never write them from memory).
+The macros are defined in `lib/inc/drogon/WebSocketController.h:30-36` — they are `WS_PATH_LIST_BEGIN`/`WS_PATH_LIST_END`; `WS_PATH_BEGIN`, `WS_LIST_END`, `WS_CONN_LIST_BEGIN`/`WS_CONN_END` **do not exist** (repo-wide grep is empty; never write them from memory).
 
 - `WS_PATH_ADD(path, ...)`: the first argument is the path, the rest are HTTP method constraints for the handshake request (e.g. `Get`); **no class-name prefix** (internally it calls `app().registerWebSocketController(path, ...)` directly, the opposite of `HttpController`'s `METHOD_ADD`).
 - Regex routing: `WS_ADD_PATH_VIA_REGEX(regExp, ...)` (same file :31).
 
-The real signatures of the three methods (`WebSocketController.h:45-55`) — note the message parameter is `std::string &&` (rvalue, movable), not `const std::string &`:
+The real signatures of the three methods (`WebSocketController.h:53-63`) — note the message parameter is `std::string &&` (rvalue, movable), not `const std::string &`:
 
 - `void handleNewConnection(const HttpRequestPtr &, const WebSocketConnectionPtr &)`
 - `void handleNewMessage(const WebSocketConnectionPtr &, std::string &&, const WebSocketMessageType &)`
@@ -41,7 +41,7 @@ class ChatWS : public drogon::WebSocketController<ChatWS>  // second template pa
 ```
 
 Registration:
-- **Automatic registration (default)**: with `AutoCreation=true`, the static `registrator_` runs `initPathRouting()` before main (`WebSocketController.h:113-126`); manually registering on top is **forbidden**.
+- **Automatic registration (default)**: with `AutoCreation=true`, the static `registrator_` runs `initPathRouting()` before main (`WebSocketController.h:121-134`); manually registering on top is **forbidden**.
 - **Manual instantiation**: only when construction takes arguments — use `WebSocketController<T, false>` and create the object yourself; macro routing still applies; underneath it is `app().registerWebSocketController(path, ctrlName, constraints)` (`HttpAppFramework.h:626-629`).
 - Hand-writing the 101 upgrade response is **forbidden**: `HttpResponse::newWebSocketResponse` **does not exist** in v1.9.14 (checked in HttpResponse.h and repo-wide); the handshake is completed by the framework automatically.
 
@@ -116,7 +116,7 @@ void ChatWS::handleNewConnection(const HttpRequestPtr &req, const WebSocketConne
 
 ### Thread safety of connection collections (group B discipline)
 
-- When `number_of_threads > 1`, connections live on different loops: cross-connection registries such as `std::unordered_map<userId, WebSocketConnectionPtr>` must be protected by a `std::mutex`, with every add/remove/lookup going through the lock; better is `PubSubService<T>` (internal `shared_mutex`, `PubSubService.h:144-160`) — the official `examples/websocket_server/WebSocketServer.cc` uses exactly this pattern.
+- When `number_of_threads > 1`, connections live on different loops: cross-connection registries such as `std::unordered_map<userId, WebSocketConnectionPtr>` must be protected by a `std::mutex`, with every add/remove/lookup going through the lock; better is `PubSubService<T>` (internal `shared_mutex`, `PubSubService.h:161-177`) — the official `examples/websocket_server/WebSocketServer.cc` uses exactly this pattern.
 - The public `WebSocketConnection` **provides no `getLoop()`** (full check of WebSocketConnection.h; `getLoop()` exists only in `WebSocketClient.h:168`) — dispatching via `conn->getLoop()->runInLoop()` is impossible. Replacement discipline: modify context state only inside the three handlers, lock cross-connection shared structures; for cross-thread sending see below.
 
 ### Broadcast template (official PubSubService pattern)
@@ -137,7 +137,7 @@ s.subId = rooms_.subscribe(roomName,
 
 ### Heartbeat / Ping-Pong (source-checked: automatic in the framework)
 
-- **The server needs no hand-written ping/pong**: by default an empty ping is sent automatically every 30 seconds, and a received ping is answered with a pong automatically (`WebSocketConnection.h:216-221` comment; `WebSocketConnectionImpl.cc:442-445`).
+- **The server needs no hand-written ping/pong**: by default an empty ping is sent automatically every 30 seconds, and a received ping is answered with a pong automatically (`WebSocketConnection.h:216-221` comment; `WebSocketConnectionImpl.cc:460-463`).
 - Customization: `conn->setPingMessage(msg, interval)` (:222-224; internally `queueInLoop`, cross-thread safe); disabling: `conn->disablePing()` (:229). Control-frame (Ping/Pong/Close) payloads must be ≤125 bytes (RFC6455; asserted in `WebSocketConnectionImpl.cc:49-62`).
 
 ## 4. Sending and receiving messages
@@ -167,8 +167,8 @@ void ChatWS::handleNewMessage(const WebSocketConnectionPtr &conn, std::string &&
 }
 ```
 
-- Large messages: a message is delivered only after it **entirely** resides in memory (the parser has no application-layer fragmentation); the cap **is configurable** — `app().setClientMaxWebSocketMessageSize(size)` (`lib/inc/drogon/HttpAppFramework.h:1301`; member default `128 * 1024`, `lib/src/HttpAppFrameworkImpl.h:742`); in the config file it is `app.client_max_websocket_message_size`, taking a string like `"128K"` (`ConfigLoader.cc:489-497` hands it to `bytesSize()` for parsing; on parse failure `:496-497` throws `std::runtime_error("Error format of client_max_websocket_message_size")`). `bytesSize()` (`:43-107`) accepts `K/M/G/T` suffixes and pure byte counts ending in a digit (fixed in v1.9.14 `:84`; prior v1.9.13's digit whitelist missed `'6'` so `"1048576"` failed — still prefer suffixed forms like `"1M"` for portability).
-  - ⚠️ This cap **limits inbound frames only**: the check sits in the `if (isMasked != 0)` branch (`lib/src/WebSocketConnectionImpl.cc:371-379`; on excess it logs `The size of the WebSocket message is too large!` and makes parse return false). Large frames the server itself `send()`s are not constrained by this value — do not treat it as a memory guard; broadcasting to N connections × large messages still amplifies memory, so push large payloads via application-layer fragmentation + `Binary`.
+- Large messages: a message is delivered only after it **entirely** resides in memory (the parser has no application-layer fragmentation); the cap **is configurable** — `app().setClientMaxWebSocketMessageSize(size)` (`lib/inc/drogon/HttpAppFramework.h:1301`; member default `128 * 1024`, `lib/src/HttpAppFrameworkImpl.h:746`); in the config file it is `app.client_max_websocket_message_size`, taking a string like `"128K"` (`ConfigLoader.cc:489-497` hands it to `bytesSize()` for parsing; on parse failure `:496-497` throws `std::runtime_error("Error format of client_max_websocket_message_size")`). `bytesSize()` (`:43-107`) accepts `K/M/G/T` suffixes and pure byte counts ending in a digit (fixed in v1.9.14 `:84`; prior v1.9.13's digit whitelist missed `'6'` so `"1048576"` failed — still prefer suffixed forms like `"1M"` for portability).
+  - ⚠️ This cap **limits inbound frames only**: the check sits in the `if (isMasked != 0)` branch (`lib/src/WebSocketConnectionImpl.cc:389-397`; on excess it logs `The size of the WebSocket message is too large!` and makes parse return false). Large frames the server itself `send()`s are not constrained by this value — do not treat it as a memory guard; broadcasting to N connections × large messages still amplifies memory, so push large payloads via application-layer fragmentation + `Binary`.
 - Active close: `conn->shutdown(CloseCode, reason)` (graceful, sends a Close frame, :149-150; `CloseCode` enum :27-86, e.g. `kNormalClosure`=1000, `kViolation`=1008) / `conn->forceClose()` (:153).
 
 ## Forbidden Patterns

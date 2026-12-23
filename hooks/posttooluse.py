@@ -144,7 +144,9 @@ CPP_RULES: List[Rule] = [
     # --- Coroutine inside callback-style WebSocketController (v1.9.14+) ----
     # Advisory (warning): manual drogon::async_run([]() -> Task<> { co_await ...; })
     # inside a callback WebSocketController is valid C++20, so never hard-block.
-    # Bounded quantifiers prevent ReDoS on pathological repeated class headers.
+    # Bounded quantifiers prevent ReDoS on pathological repeated class headers;
+    # known advisory trade-off: `[^}]{0,600}?` does not reach `co_await` beyond
+    # 600 chars from class `{` or after a preceding method's closing `}`.
     Rule("CPP.011", "warning",
          r"\bclass\s+[A-Za-z_]\w*(?:\s+final)?\s*:[^{;]{0,200}\b(?:drogon::)?WebSocketController\s*<[^<>;]{1,120}>[^{;]{0,60}\{[^}]{0,600}?\bco_await\b",
          "co_await inside a callback-style WebSocketController. In drogon >= 1.9.14, prefer "
@@ -188,10 +190,10 @@ CSP_RULES: List[Rule] = [
 # 回归(R6):此前模式只接受带双引号的 JSON 键,YAML 形态(`password: secret`)整体
 # 漏报。分支二用 `(?<![\w."])` 挡住 db_password 这类前后缀粘连,避免新误报。
 # 回归(基线内事实错误 B1/B2, v1.9.13 实证):
-#   - B2: `password` 是 `passwd` 为空时的**合法回退键**(ConfigLoader.cc:551-556
-#     与 614-619),不是错误 → severity 降为 warning,措辞改"首选 passwd"。
-#   - B1: `username` 只在 db_clients 段是错的(ConfigLoader.cc:551 用 `user`);
-#     redis_clients 段的 `username` 是 **Redis 6.0 ACL 的正确键名**(:614),
+#   - B2: `password` 是 `passwd` 为空时的**合法回退键**(ConfigLoader.cc:553-557
+#     与 634-639),不是错误 → severity 降为 warning,措辞改"首选 passwd"。
+#   - B1: `username` 只在 db_clients 段是错的(ConfigLoader.cc:552 用 `user`);
+#     redis_clients 段的 `username` 是 **Redis 6.0 ACL 的正确键名**(:634),
 #     一刀切判 error 会诱导用户把对的配置改坏(ACL 用户名被静默丢弃)。
 #     → 按段判定:JSON 分支用 `[^\]]` 天然挡住数组边界;YAML 分支逐行只吃
 #     缩进行,遇到顶格段头(redis_clients:)即终止。两个分支都有步数上界,

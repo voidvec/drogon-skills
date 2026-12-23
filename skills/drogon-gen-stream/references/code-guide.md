@@ -5,14 +5,14 @@ All APIs are checked against the drogon v1.9.14 source; citations use the "file:
 ## 1. Input validation
 
 - Input: `direction` (upload/download), `route`, `size_hint`, `multipart`, `save_dir`; missing `direction` or `route` is an error. Streaming applies only when at least one of these holds, otherwise switch to drogon-gen-file-upload (MultiPartParser buffers the entire body into memory): estimated body > 10MB or GB scale; memory-sensitive (many concurrent uploads); need to process while receiving (persist to disk / re-save / hash).
-- Prerequisite for streaming upload: call `app().enableRequestStream()` in the startup chain (HttpAppFramework.h:1637), otherwise you get no stream.
-- Content-Length pre-check: right after parsing headers the framework compares the declared length against `getClientMaxBodySize()` and answers 413 directly on excess; this applies to streaming too (HttpRequestParser.cc:267-272); inside the handler you can use `req->getRealContentLength()` (HttpRequest.h:190-195) to reject oversized uploads early.
+- Prerequisite for streaming upload: call `app().enableRequestStream()` in the startup chain (HttpAppFramework.h:1653), otherwise you get no stream.
+- Content-Length pre-check: right after parsing headers the framework compares the declared length against `getClientMaxBodySize()` and answers 413 directly on excess; this applies to streaming too (HttpRequestParser.cc:277-282); inside the handler you can use `req->getRealContentLength()` (HttpRequest.h:190-195) to reject oversized uploads early.
 
 ## 2. Streaming upload
 
 ### 2.1 Obtaining the stream object
 
-- A streaming handler takes one extra `RequestStreamPtr &&stream` parameter, injected by the framework via `internal::createRequestStream(req)` (HttpBinder.h:354-359).
+- A streaming handler takes one extra `RequestStreamPtr &&stream` parameter, injected by the framework via `internal::createRequestStream(req)` (HttpBinder.h:369-374).
 - `internal::createRequestStream(req)` (RequestStream.h:47) returns **nullptr** when enableRequestStream is not enabled (RequestStream.cc:84-93); you must null-check before `stream->setStreamReader(reader)` (RequestStream.h:40).
 - **`req->setStreamReader()` does not exist**: HttpRequest.h has no streaming interface at all (fully searched, no such declaration); the reader can only be attached to the RequestStreamPtr; calling `req->setStreamReader(...)` directly is a compile error.
 
@@ -26,7 +26,7 @@ All APIs are checked against the drogon v1.9.14 source; citations use the "file:
 
 - dataCb/headerCb run on the event loop thread; synchronous blocking (fsync, long locks, sleep) is forbidden.
 - Both the success and exception paths of finishCb must **call callback exactly once** (discipline A.1); see examples/async_stream/main.cc:65-92.
-- In the exception branch catch `StreamError` and distinguish by `code()`: kBadRequest = parse failure (HttpServer.cc:198-199), kConnectionBroken = client disconnect (HttpServer.cc:148-151); enum defined at RequestStream.h:50-55.
+- In the exception branch catch `StreamError` and distinguish by `code()`: kBadRequest = parse failure (HttpServer.cc:200-201), kConnectionBroken = client disconnect (HttpServer.cc:150-153); enum defined at RequestStream.h:50-55.
 - setStreamReader takes effect only on the first call (RequestStream.cc:44-49); if never set, a NullReader is installed at destruction and all data is silently discarded (RequestStream.cc:30-42).
 
 ## 3. Streaming download / chunked response

@@ -39,9 +39,9 @@ Extract from user input:
 - **Forbidden** wrong key names: `password` (correct `passwd`), `database` (correct `db`).
 - **Forbidden**: writing `port` as a string (it must be an integer).
 - The `username` field exists for Redis 6.0+ ACL support; leave it empty on earlier versions.
-- Key names and values must strictly match the template above (source `ConfigLoader.cc:606-638`).
-- The exact key-name block is `loadRedisClients` (`ConfigLoader.cc:600-640`). Two fallback keys are accepted but **not recommended** for proactive generation: `password` as the fallback when `passwd` is empty (`ConfigLoader.cc:616-619`), and `number_of_connections` as the fallback when `connection_number` is 1 (`ConfigLoader.cc:620-624`) — the same applies to DB clients (`ConfigLoader.cc:553-561`).
-- A client with `is_fast: true` can **only** be obtained via `getFastRedisClient()`; a `timeout` of zero or negative means no timeout (`config.example.json:91-99`).
+- Key names and values must strictly match the template above (source `ConfigLoader.cc:632-664`).
+- The exact key-name block is `loadRedisClients` (`ConfigLoader.cc:626-666`). Two fallback keys are accepted but **not recommended** for proactive generation: `password` as the fallback when `passwd` is empty (`ConfigLoader.cc:636-639`), and `number_of_connections` as the fallback when `connection_number` is 1 (`ConfigLoader.cc:640-644`) — the same applies to DB clients (`ConfigLoader.cc:553-561`).
+- A client with `is_fast: true` can **only** be obtained via `getFastRedisClient()`; a `timeout` of zero or negative means no timeout (`config.example.json:98-106`).
 
 ## Headers and Namespaces (verified against the v1.9.14 sources)
 
@@ -63,12 +63,12 @@ Extract from user input:
 ### Client acquisition
 
 ```cpp
-// Callable only after the framework run() (stated explicitly in the HttpAppFramework.h:1408-1412 comment)
+// Callable only after the framework run() (stated explicitly in the HttpAppFramework.h:1424-1428 comment)
 drogon::nosql::RedisClientPtr client = drogon::app().getRedisClient();            // name="default"
 drogon::nosql::RedisClientPtr fast  = drogon::app().getFastRedisClient("cache"); // is_fast client
 ```
 
-Signatures: `getRedisClient(const std::string &name = "default")` / `getFastRedisClient(const std::string &name = "default")` (`HttpAppFramework.h:1413`/`:1421`).
+Signatures: `getRedisClient(const std::string &name = "default")` / `getFastRedisClient(const std::string &name = "default")` (`HttpAppFramework.h:1429`/`:1421`).
 **Forbidden**: calling `getRedisClient` for a name never configured in `redis_clients` — the manager's internal `operator[]` inserts a null-pointer entry, and dereferencing it during exit teardown crashes (a pitfall recorded in pay-plugin comments from real testing). Optional dependencies must check the configuration before querying.
 
 ### Command + dual-callback template
@@ -91,7 +91,7 @@ Signature: `execCommandAsync(RedisResultCallback &&, RedisExceptionCallback &&, 
 
 ### Placeholder format semantics (injection prevention)
 
-The command string is formatted via hiredis' `redisvFormatCommand` (`RedisConnection.h:74-78` `getFormattedCommand`); placeholder semantics:
+The command string is formatted via hiredis' `redisvFormatCommand` (`RedisConnection.h:76-80` `getFormattedCommand`); placeholder semantics:
 
 | Placeholder | Argument | Notes |
 |--------|------|------|
@@ -101,7 +101,7 @@ The command string is formatted via hiredis' `redisvFormatCommand` (`RedisConnec
 
 - **Forbidden**: `sprintf`-ing / concatenating user input into the command string (Redis injection); you **must** pass arguments via placeholders: `execCommandAsync(ok, err, "set %s %s", key.c_str(), val.c_str())`.
 - Binary values (serialized blobs, cryptographic keys) use `%b`: `execCommandAsync(ok, err, "set %s %b", key.c_str(), data.data(), data.size())`.
-- On an illegal format hiredis returns -2, which drogon converts into a `RedisException` (`kInternalError` / bad format, `RedisConnection.h:74-85`) delivered through the failure callback.
+- On an illegal format hiredis returns -2, which drogon converts into a `RedisException` (`kInternalError` / bad format, `RedisConnection.h:76-87`) delivered through the failure callback.
 
 ## Subscription Pattern (real API)
 

@@ -16,13 +16,13 @@ Use this skill when you need to create a new drogon controller and quickly gener
 
 - `controller_type`: controller type (`simple`, `http`, `restful`, `websocket`)
 - `class_name`: controller class name (PascalCase)
-- `namespace`: namespace (optional, e.g. `myapp`). `drogon_ctl create controller` has **no** `--namespace` option; any extra argument starting with `-` makes the command report an argument error directly and generate **no files** (the argument whitelist in source `create_controller.cc:28-59`); the namespace can only be merged into the class name as `myapp::MyCtrl` (a `::` prefix generates a real nested `namespace`, source `create_controller.cc:103-115`)
+- `namespace`: namespace (optional, e.g. `myapp`). `drogon_ctl create controller` has **no** `--namespace` option; any extra argument starting with `-` makes the command report an argument error directly and generate **no files** (the argument whitelist in source `create_controller.cc:26-57`); the namespace can only be merged into the class name as `myapp::MyCtrl` (a `::` prefix generates a real nested `namespace`, source `create_controller.cc:104-116`)
 - `resource`: resource name (optional, only valid when `controller_type=restful`)
 
 ## Output
 
 1. Runs the `drogon_ctl create controller` command
-2. Generates the controller code files — the file name replaces `::` with `_` in the class name and is written to the **current working directory** (`myapp::MyCtrl` → `myapp_MyCtrl.h` / `myapp_MyCtrl.cc`), with **no `controllers/` subdirectory** (source `create_controller.cc:349-354`)
+2. Generates the controller code files — the file name replaces `::` with `_` in the class name and is written to the **current working directory** (`myapp::MyCtrl` → `myapp_MyCtrl.h` / `myapp_MyCtrl.cc`), with **no `controllers/` subdirectory** (source `create_controller.cc:350-355`)
 3. Explains the location of the generated files and how to use them
 
 ## Example
