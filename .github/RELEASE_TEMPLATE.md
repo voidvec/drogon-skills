@@ -2,15 +2,15 @@
 
 ## What's new
 
-This release introduces **Phase 1 deterministic false-positive governance** for the Drogon API scanner (`drogon-skills scan` and editor hooks) with zero probabilistic suppression — all existing rule regexes and severities remain unchanged. See `CHANGELOG.md` `[0.8.1]` for full details.
+This release upgrades the `drogon-skills` source-verified baseline from **drogon v1.9.13** to **drogon v1.9.14** and adds advisory hook rule **`CPP.011`**. See `CHANGELOG.md` `[0.9.0]` for full details.
 
-- **L0 static directory pruning**: automatically skips dot-directories (`.worktrees`, `.github`, `.idea`, etc.), `worktrees`, `vendor`, `third_party`, `3rdparty`, `venv`, and `cmake-build-*` at any depth, plus root-level `dist`/`out`/`target` only (protecting deep source dirs like `src/target/`). Explicit file/directory arguments are never pruned.
-- **Deterministic `TEST.002` GTest gate**: skips `ASSERT_*` warnings only when a line-anchored `#include <gtest/...>` or `gmock/...` directive is present (including full-disk evaluation in hook mode).
-- **Declarative exemptions with visible counts**:
-  - `.drogonscan.json` supports top-level `exclude` (whole-file skip) and `rules.<ID>.exclude` (rule-only skip, leaving all other rules active on the file), fail-closed in scan mode (`exit 2`) and fail-safe in hook mode.
-  - Inline markers `drogon-scan-ignore: <RULE_ID>` and `drogon-scan-ignore-next-line: <RULE_ID>` (with optional trailing reason, no bare markers or wildcards), filtered per-match via `re.finditer` so an ignored match never hides a later true violation.
-- **Line numbers & visibility counters**: human output shows `line N` and footer suppression/exclusion totals; JSON output adds backward-compatible `findings[].rules[].line`, `suppressed`, `excluded_files`, and `rule_exclusions`.
-- **Antigravity PreToolUse sync**: `scripts/antigravity-hook.py` now shares the same `scan_hook_snippet` engine entry point.
+- **Drogon v1.9.14 baseline & skills upgrade**: updated `docs/RULES.source.md`, all generated host artifacts (`CLAUDE.md`, `AGENTS.md`, `GEMINI.md`, `rules/AGENTS.md`, `.cursor-plugin/rules/drogon-plugin.mdc`), bilingual READMEs, `docs/SKILL-AUTHORING.md`, and affected skills against `drogon` `refs/tags/v1.9.14` (see `docs/UPGRADE-V1.9.14-DESIGN.md`).
+  - `drogon-gen-websocket`: C++20 `WebSocketCoroController<T>` / `WS_CORO_PATH_*` guide & caveats (`try/catch`, per-connection concurrency interleaving, `AutoCreation=false` singleton dispatch) plus copy-on-write `PubSubService` callback-safe subscription notes.
+  - `drogon-gen-db-config` & `drogon-gen-orm-crud`: `reconnect_interval`, SQLite `initialization_queries`, `app().hasDbClient` / `hasFastDbClient`, `SqlBinder::operator>>` compile-time check, `const std::string_view` binding, `Field::sqlType()`, and bounded PostgreSQL prepared-statement cache.
+  - `drogon-gen-orm-model` & `drogon-create-controller`: `--namespace <name>` (space-separated) & `model.json` `"namespace"`, global `drogon_ctl` `-se`/`-he` flags, and HTTP `400` on invalid integer path parameters.
+  - `drogon-gen-http-client`, `drogon-gen-cmake`, `drogon-gen-test`, `drogon-setup-config`, `drogon-gen-csp-view`: `HttpClient::addHeader` / `outstandingRequests`, `DROGON_USE_BOOST_UUID` & `jsoncpp_static`, `drogon_test` batch `-r <tests...>` & clean return, `bytesSize` `'6'` fix note, and re-anchored `file:line` citations.
+- **New advisory hook rule `CPP.011` (`hooks/posttooluse.py`)**: warns on `co_await` inside callback-style `WebSocketController<T>` (suggesting `WebSocketCoroController<T>` or `// drogon-scan-ignore: CPP.011` for intentional `drogon::async_run` bridges; `warning` severity so Antigravity `PreToolUse` never hard-blocks valid code; ReDoS-bounded regex). Updated `CPP.003` (`WS_CORO_PATH_ADD`) and shifted citations in `CPP.007`/`CFG.001`/`CFG.002`.
+- **Tests & fact guards**: added `CPP.011` positive/negative/ReDoS/Antigravity tests and 8 v1.9.14 positive canaries (`REQUIRED` 46 -> 54).
 
 ## Assets
 
