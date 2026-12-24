@@ -68,7 +68,7 @@ drogon::nosql::RedisClientPtr client = drogon::app().getRedisClient();          
 drogon::nosql::RedisClientPtr fast  = drogon::app().getFastRedisClient("cache"); // is_fast client
 ```
 
-Signatures: `getRedisClient(const std::string &name = "default")` / `getFastRedisClient(const std::string &name = "default")` (`HttpAppFramework.h:1429`/`:1421`).
+Signatures: `getRedisClient(const std::string &name = "default")` / `getFastRedisClient(const std::string &name = "default")` (`HttpAppFramework.h:1429`/`:1437`).
 **Forbidden**: calling `getRedisClient` for a name never configured in `redis_clients` — the manager's internal `operator[]` inserts a null-pointer entry, and dereferencing it during exit teardown crashes (a pitfall recorded in pay-plugin comments from real testing). Optional dependencies must check the configuration before querying.
 
 ### Command + dual-callback template

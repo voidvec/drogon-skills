@@ -112,7 +112,7 @@ Note: this function has **no** keyword arguments such as `SOURCE_DIR`/`PATH` (a 
 
 ## DROGON_TEST integration (verified against source)
 
-- **The `DROGON_TEST_MAIN` macro does not exist**: `lib/inc/drogon/drogon_test.h` (739 lines) contains no definition of that macro; the test main **must be hand-written**. In drogon's official example (`examples/redis_cache/test/test_main.cc:1`), the `#define DROGON_TEST_MAIN` at the top of the file is a leftover that no header consumes; copying it is harmless but does **not** auto-generate a main. The main skeleton is in the `drogon-gen-test` skill (`test::run(argc, argv)` declared at `drogon_test.h:446`).
+- **The `DROGON_TEST_MAIN` macro does not exist**: `lib/inc/drogon/drogon_test.h` (767 lines) contains no definition of that macro; the test main **must be hand-written**. In drogon's official example (`examples/redis_cache/test/test_main.cc:1`), the `#define DROGON_TEST_MAIN` at the top of the file is a leftover that no header consumes; copying it is harmless but does **not** auto-generate a main. The main skeleton is in the `drogon-gen-test` skill (`test::run(argc, argv)` declared at `drogon_test.h:446`).
 - **`drogon_discover_tests` does not exist**: drogon's cmake directory (`cmake/DrogonUtilities.cmake`, `cmake/Packages.cmake`) exports only one function, `drogon_create_views`. Bulk test registration uses `ParseAndAddDrogonTests(<target>)` from `ParseAndAddDrogonTests.cmake:74` (installed with drogon too, drogon `CMakeLists.txt:845-846`); it scans the target's SOURCES for `DROGON_TEST(Name)` and adds each one via `add_test(NAME Name COMMAND target -r Name)` (`ParseAndAddDrogonTests.cmake:68`).
 
 ```cmake
