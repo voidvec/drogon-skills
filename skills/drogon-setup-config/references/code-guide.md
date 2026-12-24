@@ -91,7 +91,7 @@ Prefer environment-variable overrides (`setenv()` before `loadConfigFile`) or mu
 
 ## HTTPS listener full fields (verified against source, v1.9.14)
 
-All fields of each object in the `listeners[]` array (source `ConfigLoader.cc:666-686` `loadListeners`, ground truth `config.example.json:15-38`):
+All fields of each object in the `listeners[]` array (source `ConfigLoader.cc:654-686` `loadListeners`, ground truth `config.example.json:15-38`):
 
 | Field | Type | Default | Source | Meaning |
 |------|------|--------|------|------|
@@ -104,7 +104,7 @@ All fields of each object in the `listeners[]` array (source `ConfigLoader.cc:66
 | `ssl_conf` | array | none | `ConfigLoader.cc:668-681` | 1- or 2-element tuples, passed to `SSL_CONF_cmd` |
 
 Top-level global `ssl` block (source `ConfigLoader.cc:688-711` `loadSSL`, `config.example.json:5-14`):
-- `cert` (`:681`), `key` (`:680`): global certificate/private key, used by HTTPS listeners whose `cert`/`key` are empty
+- `cert` (`:693`), `key` (`:692`): global certificate/private key, used by HTTPS listeners whose `cert`/`key` are empty
 - `conf`: array of 1-2 element tuples (e.g. `["Options", "-SessionTicket"]`)
 
 Full example (HTTP + HTTPS dual listeners):
@@ -326,4 +326,4 @@ The following is **this skill's** validation of its input parameters (`format` /
 - `log_level` is not a valid log level: return an error message
 - File write fails: return an error message
 
-drogon itself does **not** do this validation for you: `ConfigLoader.cc:169` reads `log_level` (source default `DEBUG`), and `:169-184` only matches the four strings `TRACE`/`DEBUG`/`INFO`/`WARN` — there is no `else` branch and no `ERROR`/`FATAL` branch. When you write `ERROR`, `setLogLevel` is never called at all, the level stays at trantor's built-in default, and no error is reported. So invalid values must be rejected at config-generation time.
+drogon itself does **not** do this validation for you: `ConfigLoader.cc:169` reads `log_level` (source default `DEBUG`), and `:169-185` only matches the four strings `TRACE`/`DEBUG`/`INFO`/`WARN` — there is no `else` branch and no `ERROR`/`FATAL` branch. When you write `ERROR`, `setLogLevel` is never called at all, the level stays at trantor's built-in default, and no error is reported. So invalid values must be rejected at config-generation time.
