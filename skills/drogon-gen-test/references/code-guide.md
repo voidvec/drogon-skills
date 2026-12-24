@@ -30,9 +30,10 @@ Extract from user input:
 ## Test organization conventions
 
 - **Directory convention**: test cases go in the `tests/` directory (source files use `.cc`).
-- **CMake registration**: `find_package(Drogon CONFIG REQUIRED)` already `include`s `ParseAndAddDrogonTests.cmake` (`DrogonConfig.cmake.in:53-58`); afterwards just call `ParseAndAddDrogonTests(${test_target})` — **no need to hand-write `add_test`**. ⚠️ But it **does not scan directories**: the entry function only reads `get_target_property(SourceFiles ${TestTarget} SOURCES)` (`cmake/ParseAndAddDrogonTests.cmake:74-79`) and then resolves each entry by joining `${CMAKE_CURRENT_SOURCE_DIR}/${SourceFile}` (`:39-40`). In other words, **any `.cc` not listed in the `add_executable(...)` source list gets zero ctest entries registered, with no error reported** — the easiest trap to hit is "the test files are written in the tests directory, but `ctest` shows 0 tests". You also need `enable_testing()`, or `ctest` has no tests to run.
+- **CMake registration**: `find_package(Drogon CONFIG REQUIRED)` already `include`s `ParseAndAddDrogonTests.cmake` (`DrogonConfig.cmake.in:57-62`); afterwards just call `ParseAndAddDrogonTests(${test_target})` — **no need to hand-write `add_test`**. ⚠️ But it **does not scan directories**: the entry function only reads `get_target_property(SourceFiles ${TestTarget} SOURCES)` (`cmake/ParseAndAddDrogonTests.cmake:74-79`) and then resolves each entry by joining `${CMAKE_CURRENT_SOURCE_DIR}/${SourceFile}` (`:39-40`). In other words, **any `.cc` not listed in the `add_executable(...)` source list gets zero ctest entries registered, with no error reported** — the easiest trap to hit is "the test files are written in the tests directory, but `ctest` shows 0 tests". You also need `enable_testing()`, or `ctest` has no tests to run.
 - **Registration granularity**: the parser grabs case names with the regex `[ \t]*DROGON_TEST[ \t]*\([a-zA-Z0-9_]+\)` (`:50`) and generates `add_test(NAME <case name> COMMAND <target> -r <case name>)` per name (`:68`) — same binary, one ctest entry per case. So: case names may contain only letters/digits/underscores and **must be unique across the whole target** (duplicates overwrite each other in ctest), and a `DROGON_TEST` written inside a comment is stripped by `RemoveComments`.
 - **Automatic registration**: each `DROGON_TEST(MyTest)` macro generates a `DrObject` subclass; the framework registers it via `DrClassMap` during static initialization and enumerates and runs them when `drogon::test::run()` is called.
+- **Batch test selection & clean return (drogon >= v1.9.14, `lib/src/drogon_test.cc:66, 151-178`)**: `-r <test1> <test2> ...` accepts multiple space-separated test names and runs them in the exact order given (validating all names up front and returning `1` on unknown or duplicate names). `drogon::test::run()` now returns normally instead of calling `exit()`, and `DROGON_TEST_NOINLINE` improves assertion-heavy compile times.
 
 ## Code generation
 
@@ -116,11 +117,11 @@ int main(int argc, char *argv[]) {
 
 ### The truth about DROGON_TEST_MAIN
 
-`lib/inc/drogon/drogon_test.h` (739 lines) contains **no** `DROGON_TEST_MAIN` macro — defining it does not expand into any main. The `#define DROGON_TEST_MAIN` at the top of pay-plugin and of the official drogon example (`examples/redis_cache/test/test_main.cc:1`) is a leftover that nothing consumes. Conclusions:
+`lib/inc/drogon/drogon_test.h` (767 lines in v1.9.14) contains **no** `DROGON_TEST_MAIN` macro — defining it does not expand into any main. The `#define DROGON_TEST_MAIN` at the top of pay-plugin and of the official drogon example (`examples/redis_cache/test/test_main.cc:1`) is a leftover that nothing consumes. Conclusions:
 - the test main **must be hand-written**;
 - when generating code, **do not** rely on (and do not generate) `#define DROGON_TEST_MAIN` for any behavior — it is purely historical decoration.
 
-The real signature of `test::run` (`drogon_test.h:383`):
+The real signature of `test::run` (`drogon_test.h:446`):
 
 ```cpp
 namespace drogon { namespace test {

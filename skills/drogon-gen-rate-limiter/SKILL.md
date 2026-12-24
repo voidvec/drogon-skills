@@ -10,7 +10,7 @@ Generate drogon rate limiting solutions: Hodor plugin configuration or programma
 
 ## Use cases
 
-When you need API rate limiting or anti-abuse (site-wide quotas, per-IP/per-user tightening, brute-force protection on sensitive routes), a unified JSON error envelope for 429 responses, or Redis distributed rate limiting for multi-instance deployments, use this skill to generate configuration and code whose fields and APIs were verified against the v1.9.13 source.
+When you need API rate limiting or anti-abuse (site-wide quotas, per-IP/per-user tightening, brute-force protection on sensitive routes), a unified JSON error envelope for 429 responses, or Redis distributed rate limiting for multi-instance deployments, use this skill to generate configuration and code whose fields and APIs were verified against the v1.9.14 source.
 
 ## Input parameters
 

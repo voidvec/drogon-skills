@@ -10,7 +10,7 @@ Uses `drogon_ctl create model` to generate ORM model classes from an existing da
 
 ## When to Use
 
-Use this skill when you need to generate ORM model classes from database tables (whole database or a single --table), configure foreign-key relationship mappings (auto detection + manual relationships), generate restful controller skeletons, or wire generated models into CMake (OBJECT library isolation + orm_compat.h compatibility shim). All command-line parameters and model.json fields follow the drogon v1.9.13 sources.
+Use this skill when you need to generate ORM model classes from database tables (whole database or a single --table), configure foreign-key relationship mappings (auto detection + manual relationships), generate restful controller skeletons, or wire generated models into CMake (OBJECT library isolation + orm_compat.h compatibility shim). All command-line parameters and model.json fields follow the drogon v1.9.14 sources.
 
 ## Input Parameters
 

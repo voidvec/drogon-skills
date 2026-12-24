@@ -96,7 +96,7 @@ app().enableSession(1200)   // M.1 — required before any req->session() works
     .run();
 ```
 
-## Cookie security (source-checked against v1.9.13)
+## Cookie security (source-checked against v1.9.14)
 
 ### Cookie construction and the addCookie overloads
 
@@ -140,7 +140,7 @@ Three source-level interactions, relied on directly when generating code:
 1. **`SameSite=None` automatically appends `Secure` on serialization** (`Cookie.cc:60-64`, comment intent "Cookies with SameSite=None must now also specify the Secure") — modern browsers reject None without Secure.
 2. **`setPartitioned(true)` automatically `setSecure(true)`** (`Cookie.h:162-169`; CHIPS partitioned cookies must be Secure).
 3. `Secure` attribute output condition: `secure_ && sameSite_ != kNone`, or `partitioned_` (`Cookie.cc:72-74`).
-4. String-to-enum conversion uses `Cookie::convertString2SameSite("Lax")` (case-insensitive, `Cookie.h:376-393`) — the `app.session_same_site` key in `config.json` goes through it (`"Null"`/`"Lax"`/`"Strict"`/`"None"`, `ConfigLoader.cc:270-274`).
+4. String-to-enum conversion uses `Cookie::convertString2SameSite("Lax")` (case-insensitive, `Cookie.h:376-393`) — the `app.session_same_site` key in `config.json` goes through it (`"Null"`/`"Lax"`/`"Strict"`/`"None"`, `ConfigLoader.cc:271-275`).
 
 Discipline:
 - Public-internet login-state cookies **must** use `setSecure(true)` (sent over HTTPS only) + `setSameSite(kLax)` (the default balance against CSRF); use `kNone` only for cross-site iframe scenarios (Secure is added automatically).
@@ -171,7 +171,7 @@ resp->addCookie(std::move(kill));
 ```
 
 Notes:
-- The session cookie's own attributes are not hand-written — they are controlled by the startup chain `app().enableSession(timeout, sameSite, cookieKey, maxAge)` (`HttpAppFramework.h`; config keys `app.session_same_site`/`session_cookie_key`/`session_max_age`, `ConfigLoader.cc:266-276`).
+- The session cookie's own attributes are not hand-written — they are controlled by the startup chain `app().enableSession(timeout, sameSite, cookieKey, maxAge)` (`HttpAppFramework.h`; config keys `app.session_same_site`/`session_cookie_key`/`session_max_age`, `ConfigLoader.cc:267-277`).
 - **Never** put user-controlled raw input in a cookie value (a value containing `\r\n`/`;` creates a header-injection surface via cookieString); if you must include one, encode first (base64/urlencode).
 
 ## Key rules

@@ -99,7 +99,7 @@ auto resp = co_await client->sendRequestCoro(req, 5.0);  // throws HttpException
 
 ### forward (coroutine reverse proxy)
 
-The coroutine reverse proxy uses `app().forwardCoro(req, hostString [, timeout])`, avoiding a hand-rolled client + manual header copy. **`hostString` must carry a scheme prefix** (`http://host:port` or `https://host:port`): `HttpClientImpl.cc:171-184` parses host and port only when the beginning matches `https://` / `http://`; otherwise it **returns directly** — a bare `"host:port"` yields a client with neither host nor port set, the request always fails and there is no error message at all. The third parameter is `timeout` (seconds, double, 0 = use default), **not a port** (the HttpAppFramework.h forward family has the same shape):
+The coroutine reverse proxy uses `app().forwardCoro(req, hostString [, timeout])`, avoiding a hand-rolled client + manual header copy. **`hostString` must carry a scheme prefix** (`http://host:port` or `https://host:port`): `HttpClientImpl.cc:175-188` parses host and port only when the beginning matches `https://` / `http://`; otherwise it **returns directly** — a bare `"host:port"` yields a client with neither host nor port set, the request always fails and there is no error message at all. The third parameter is `timeout` (seconds, double, 0 = use default), **not a port** (the HttpAppFramework.h forward family has the same shape):
 
 ```cpp
 // bare coroutine params must be by value: after co_await suspends, the handler stack frame has exited and references dangle (see Key rules item 2)
@@ -120,6 +120,7 @@ drogon::Task<HttpResponsePtr> proxy(HttpRequestPtr req) {
 2. Bare coroutine handler: pass `req`/`callback` by value; coroutine middleware: reference is fine.
 3. `AsyncTask` body must be wrapped in try/catch.
 4. Coroutine middleware derives from `HttpCoroMiddleware<T,false>`, await `next`.
+5. Coroutine WebSocket controllers (drogon >= v1.9.14): derive from `WebSocketCoroController<T>` with `WS_CORO_PATH_*` macros (see the `drogon-gen-websocket` skill for template and caveats) instead of writing `co_await` directly inside callback-style `WebSocketController<T>`.
 
 ## Error handling
 

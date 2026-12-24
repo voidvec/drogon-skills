@@ -10,7 +10,7 @@ Extract:
 
 ## Forbidden Patterns
 
-- Synchronous `sendRequest(req)` / `sendRequest(req, timeout)` **inside a handler or the event-loop thread** — has `assert(!getLoop()->isInLoopThread())`, deadlocks (HttpClient.h:133).
+- Synchronous `sendRequest(req)` / `sendRequest(req, timeout)` **inside a handler or the event-loop thread** — has `assert(!getLoop()->isInLoopThread())`, deadlocks (HttpClient.h:130).
 - Reusing the **same** `HttpRequestPtr` across threads — `sendRequest` mutates it (adds headers), concurrent reuse is a data race (HttpClient.h:87-88).
 - Forgetting to check `ReqResult` — timeout yields `ReqResult::Timeout` + empty resp.
 - `app().run()` not called — client uses the app event loop, won't work without run.
@@ -23,6 +23,8 @@ Extract:
 | async send | `client->sendRequest(req, callback, timeout=0)` | callback gets `(ReqResult, HttpResponsePtr)` | 91 |
 | sync send | `client->sendRequest(req, timeout=0)` → `pair<ReqResult, HttpResponsePtr>` | **deadlock assert in loop thread** | 130 |
 | coroutine send | `client->sendRequestCoro(req, timeout=0)` → awaiter | throws `HttpException(ReqResult)` on timeout | 160 |
+| default header | `client->addHeader(field, value)` | **(v1.9.14+)** default header for all requests; per-request headers take precedence | 237 |
+| in-flight count | `client->outstandingRequests()` | **(v1.9.14+)** total buffered + in-flight requests | 192 |
 | reverse proxy | `app().forward(req, callback, hostString="", timeout=0)` | use instead of hand-rolled client+header copy | HttpAppFramework.h:760 |
 
 ## Code templates
@@ -78,6 +80,7 @@ app().registerHandler("/api/{1}",
 2. Always check `ReqResult` (async) or catch `HttpException` (coro).
 3. One `HttpRequestPtr` per send; don't share across threads.
 4. Reverse proxy → use `app().forward`, not a hand-rolled client.
+5. In drogon >= v1.9.14, request timeouts immediately release callback ownership (avoiding extended lifetime of lambda captures), and `addHeader()` sets client-wide default headers without mutating every request.
 
 ## Error handling
 

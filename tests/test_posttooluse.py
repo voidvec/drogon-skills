@@ -76,6 +76,10 @@ RULE_FIXTURES = {
         'Json::Value body; body["error"] = "unauthorized"; '
         "auto resp = HttpResponse::newHttpJsonResponse(body);",
     ),
+    "CPP.011": (
+        "class ChatWS : public WebSocketController<ChatWS> { void handleNewMessage(...) { co_await f(); } };",
+        "class ChatWS : public WebSocketCoroController<ChatWS> { Task<> handleNewMessageCoro(...) { co_await f(); } };",
+    ),
     # CSP rules
     "CSP.001": ("<div>{{ name }}</div>", "<div>[[ name ]]</div>"),
     "CSP.002": ("<%raw%>x</%raw%>", "<%view header %>"),
@@ -1287,6 +1291,58 @@ def test_p1_cpp007_message_mentions_inline_ignore():
     """§3.5: CPP.007 消息包含非事件循环线程与行内标记指引。"""
     msg = _rule("CPP.007").message
     assert "drogon-scan-ignore: CPP.007" in msg
+
+
+def test_cpp011_variants_severity_and_redos(tmp_path):
+    """v1.9.14 CPP.011: 覆盖 final/多继承/drogon::/,false,放行 WebSocketCoroController,且防 ReDoS 与不阻断 Antigravity。"""
+    import time
+
+    rule = _rule("CPP.011")
+    assert rule.severity == "warning"
+    assert "WebSocketCoroController" in rule.message
+    assert "drogon-scan-ignore: CPP.011" in rule.message
+
+    positives = [
+        "class W final : public Base, public drogon::WebSocketController<W, false> { void h() { co_await x(); } };",
+        "class W : public WebSocketController<W>\n{\n  void handleNewMessage(...) {\n    co_await x();\n  }\n};",
+    ]
+    for code in positives:
+        assert ptu.scan_text(code, [rule]), f"CPP.011 漏报: {code}"
+
+    negatives = [
+        "class W : public drogon::WebSocketCoroController<W> { Task<> handleNewMessageCoro(...) { co_await x(); } };",
+        "class W : public WebSocketController<W> { void handleNewMessage(...) { conn->send(msg); } };",
+    ]
+    for code in negatives:
+        assert not ptu.scan_text(code, [rule]), f"CPP.011 误报: {code}"
+
+    # ReDoS guard (< 1s)
+    evil = "class A : public WebSocketController<A> {" * 20000
+    t0 = time.monotonic()
+    assert not ptu.scan_text(evil, [rule])
+    assert time.monotonic() - t0 < 1.0
+
+    # Advisory severity -> Antigravity PreToolUse allows (never blocks valid async_run)
+    ag_hook = REPO_ROOT / "scripts" / "antigravity-hook.py"
+    payload = {
+        "toolCall": {
+            "name": "write_file",
+            "args": {
+                "Path": str(tmp_path / "ws.cc"),
+                "Content": "class W : public WebSocketController<W> { void h() { co_await x(); } };\n",
+            },
+        }
+    }
+    r = subprocess.run(
+        [sys.executable, str(ag_hook)],
+        cwd=str(tmp_path),
+        input=json.dumps(payload),
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+    )
+    assert r.returncode == 0, r.stderr
+    assert json.loads(r.stdout)["decision"] == "allow"
 
 
 if __name__ == "__main__":
