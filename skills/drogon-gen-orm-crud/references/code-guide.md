@@ -30,7 +30,11 @@ These signatures exist in both callback style (last argument `SingleRowCallback`
 - **Transaction discipline**: a transaction returned by `newTransaction()` **auto-commits on destruction** (`TransactionImpl::~TransactionImpl`, drogon source `orm_lib/src/TransactionImpl.cc:90-141`; line 94 `if (!isCommitedOrRolledback_)` → lines 104-105 unconditionally `conn->execSql("commit", ...)`); `Transaction::commit()` is commented out (`orm_lib/inc/drogon/orm/DbClient.h:438`), and only `rollback()` survives as a usable pure-virtual interface (`:437`).
   - ⚠️ **Rollback happens ONLY via the explicit `trans->rollback()`; on exception paths you must call it explicitly in the catch block.** An exception merely destroys the `shared_ptr<Transaction>`, and destruction takes the **commit** path above — a batch write that fails midway will **commit** the portion already executed into the database. The only remedy is calling `trans->rollback()` explicitly inside the catch block (it uses `runInLoop` internally and may be called from any thread).
   - `newTransaction()` is a **blocking** wrapper: internally `std::promise` + `future.get()` waits for the `newTransactionAsync` callback (`orm_lib/src/DbClientImpl.cc:358-375`), and it throws `TimeoutError` when no connection can be obtained. **Never call it on an event loop thread** — that pins this IO loop until timeout. On loop threads use `newTransactionAsync` instead.
-- **v1.9.14 ORM notes**: `SqlBinder::operator>>` now `static_assert`s on callbacks that match neither result nor exception signatures (`SqlBinder.h:382-385`); `const std::string_view` rvalues bind cleanly (`SqlBinder.h:480`); `Field::sqlType()` / `SqlType` expose column type metadata (`Field.h:69-108`, `Result.h:38-61`); PostgreSQL prepared-statement cache is bounded and reports typed errors.
+- **v1.9.14 ORM notes**: `SqlBinder::operator>>` now `static_assert`s on callbacks that match neither result nor exception signatures (`SqlBinder.h:382-385`); `const std::string_view` rvalues bind cleanly (`SqlBinder.h:480`); `Field` exposes column type metadata (`sqlType()`, `nativeTypeName()`, `columnLength()`, `precision()`, `scale()`, `isNullable()`, `isUnsigned()` — `Field.h:69-108`) backed by `SqlType` and `ColumnMeta` (`Result.h:38-61, 94-112`); PostgreSQL prepared-statement cache is bounded and reports typed errors.
+- **Additional source-verified ORM APIs**:
+  - `TransactionType` (`DbClient.h:49-55`): `Deferred` (default `BEGIN`), `Immediate` (`BEGIN IMMEDIATE`, SQLite only), `Exclusive` (`BEGIN EXCLUSIVE`, SQLite only) — passable to `newTransaction`, `newTransactionAsync`, and `newTransactionCoro`.
+  - `DbClient::execSqlCoro(sql, const std::vector<T> &args)` (`DbClient.h:245-258`) for binding dynamic argument vectors in coroutines.
+  - `RawParameter` (`SqlBinder.h:453-460`) for passing raw SQL parameters.
 
 ## Code Generation
 
@@ -38,9 +42,7 @@ Generate different code templates according to `operation_type` and `use_corouti
 
 **select + coroutine**:
 ```cpp
-drogon::Task<HttpResponsePtr> Ctrl::get${Table}(const HttpRequestPtr &req,
-                                                       std::function<void(const HttpResponsePtr &)> &&callback,
-                                                       int id) {
+drogon::Task<HttpResponsePtr> Ctrl::get${Table}(HttpRequestPtr req, int id) {
     try {
         auto client = app().getDbClient();
         CoroMapper<${Table}> mapper(client);
@@ -50,7 +52,10 @@ drogon::Task<HttpResponsePtr> Ctrl::get${Table}(const HttpRequestPtr &req,
         co_return resp;
     } catch (const orm::DrogonDbException &e) {
         LOG_ERROR << "DB error: " << e.base().what();
-        co_return HttpResponse::newHttpResponse();
+        auto resp = HttpResponse::newHttpResponse();
+        resp->setStatusCode(k500InternalServerError);
+        resp->setBody("DB error");
+        co_return resp;
     }
 }
 ```

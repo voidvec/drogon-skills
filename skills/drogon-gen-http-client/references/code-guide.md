@@ -57,7 +57,10 @@ drogon::Task<HttpResponsePtr> fetchUser(int id) {
         co_return resp;
     } catch (const drogon::HttpException &e) {
         LOG_ERROR << "http error: " << e.what();
-        co_return HttpResponse::newHttpResponse();
+        auto resp = HttpResponse::newHttpResponse();
+        resp->setStatusCode(k502BadGateway);
+        resp->setBody("Upstream HTTP error");
+        co_return resp;
     }
 }
 ```
@@ -81,6 +84,7 @@ app().registerHandler("/api/{1}",
 3. One `HttpRequestPtr` per send; don't share across threads.
 4. Reverse proxy → use `app().forward`, not a hand-rolled client.
 5. In drogon >= v1.9.14, request timeouts immediately release callback ownership (avoiding extended lifetime of lambda captures), and `addHeader()` sets client-wide default headers without mutating every request.
+6. Related helpers: `UploadFile(data, len, fileName, itemName, contentType)` constructs multipart uploads from memory (`UploadFile.h:67-76`); `HttpResponse::setCloseConnection(bool)` / `setAllowCompression(bool)` control per-response connection lifetime and compression (`HttpResponse.h:165-169, 189-192`).
 
 ## Error handling
 

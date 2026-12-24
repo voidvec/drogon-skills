@@ -280,9 +280,9 @@ Additional disciplines:
 ## Key rules
 
 1. A Plugin inherits `drogon::Plugin<T>` and implements `initAndStart` + `shutdown`.
-2. `initAndStart` is called synchronously before `run()` — **never** block; use `std::async` for slow work.
+2. `initAndStart` is called synchronously inside `app().run()` (before event loops start) — **never** block; use `std::async` for slow work.
 3. Config is declared via the `plugins` array of `config.json`; the `config` field is passed to `initAndStart`.
-4. Business code uses `app().getPlugin<T>()()` to get the singleton; **never** manually `new`.
+4. Business code uses `app().getPlugin<T>()` (returns `T*`, `HttpAppFramework.h:219`; or `app().getSharedPlugin<T>()` for `std::shared_ptr<T>`, `:238`) to get the singleton; **never** manually `new`.
 5. A Plugin does not handle requests; use a Filter for request interception, a Middleware for the global processing chain.
 6. Lifecycle: the DB/Redis clients are already available at `initAndStart` time; `shutdown()` runs on the main loop thread in reverse initialization order and the DB/Redis clients still exist then — **never** tear the clients down first inside shutdown.
 7. Hang long tasks/timers on the plugin's own `trantor::EventLoopThread`; **never** occupy the app's event loop.
@@ -292,12 +292,12 @@ Additional disciplines:
 
 ## Forbidden Patterns
 
-- **Never** block inside `initAndStart` (it runs synchronously before `run()`); push slow initialization to `std::async` or the thread pool.
+- **Never** block inside `initAndStart` (it runs synchronously inside `app().run()`, before event loops start); push slow initialization to `std::async` or the thread pool.
 - **Never** call `getPlugin` / `getDbClient` before `run()` (plugins and clients do not exist yet).
 - **Never** tear the DB/Redis clients down first inside `shutdown()` — the clients still exist at that point; clean up in reverse initialization order.
 - **Never** occupy the app's global event loop with long tasks/timers; use the plugin's own `trantor::EventLoopThread`.
 - **Never** guess drain completion with `sleep`; use a promise sentinel + `invalidateTimer`.
-- **Never** manually `new Plugin()` in business code; use `app().getPlugin<T>()()`.
+- **Never** manually `new Plugin()` in business code; use `app().getPlugin<T>()`.
 - **Never** rely on implicit auto-registration of a static-library plugin — **always** provide `ensureLinked()` and call it in `main`.
 
 ## Error handling
