@@ -49,7 +49,10 @@ drogon::Task<HttpResponsePtr> getUser(int id) {
         co_return resp;
     } catch (const std::exception &e) {
         LOG_ERROR << e.what();
-        co_return HttpResponse::newHttpResponse();
+        auto resp = HttpResponse::newHttpResponse();
+        resp->setStatusCode(k500InternalServerError);
+        resp->setBody("Internal server error");
+        co_return resp;
     }
 }
 ```
@@ -109,7 +112,10 @@ drogon::Task<HttpResponsePtr> proxy(HttpRequestPtr req) {
         co_return resp;
     } catch (const std::exception &e) {
         LOG_ERROR << "forward failed: " << e.what();
-        co_return HttpResponse::newHttpResponse();
+        auto resp = HttpResponse::newHttpResponse();
+        resp->setStatusCode(k502BadGateway);
+        resp->setBody("Upstream error");
+        co_return resp;
     }
 }
 ```
@@ -117,10 +123,11 @@ drogon::Task<HttpResponsePtr> proxy(HttpRequestPtr req) {
 ## Key rules
 
 1. Confirm `USE_COROUTINE=ON` before generating coroutine code.
-2. Bare coroutine handler: pass `req`/`callback` by value; coroutine middleware: reference is fine.
+2. Bare coroutine handler: pass `req`/`callback` by value (`Task<HttpResponsePtr>` handlers take no `callback` parameter — `HttpBinder.h:417-423`); coroutine middleware: reference is fine.
 3. `AsyncTask` body must be wrapped in try/catch.
 4. Coroutine middleware derives from `HttpCoroMiddleware<T,false>`, await `next`.
 5. Coroutine WebSocket controllers (drogon >= v1.9.14): derive from `WebSocketCoroController<T>` with `WS_CORO_PATH_*` macros (see the `drogon-gen-websocket` skill for template and caveats) instead of writing `co_await` directly inside callback-style `WebSocketController<T>`.
+6. Concurrency helpers in `drogon/utils/coroutine.h`: `when_all(tasks...)` / `when_all(std::vector<Task<T>>)` / `when_all(std::vector<Task<void>>)` (`coroutine.h:1187-1203`), `queueInLoopCoro(loop, task)` (`:1005-1009`), and coroutine-friendly `drogon::Mutex` (`:1011-1185`).
 
 ## Error handling
 
