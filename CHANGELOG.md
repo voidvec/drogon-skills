@@ -6,6 +6,8 @@
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-24
+
 ### Changed — Upgrade baseline to drogon v1.9.14
 
 - **Baseline & skills upgraded (`v1.9.13` -> `v1.9.14`)**: updated `docs/RULES.source.md`, regenerated host artifacts (`CLAUDE.md`, `AGENTS.md`, `GEMINI.md`, `rules/AGENTS.md`, `.cursor-plugin/rules/drogon-plugin.mdc`), bilingual READMEs, `docs/SKILL-AUTHORING.md`, and affected skills against `drogon` `refs/tags/v1.9.14` (see `docs/UPGRADE-V1.9.14-DESIGN.md`).
@@ -13,6 +15,7 @@
   - `drogon-gen-db-config` & `drogon-gen-orm-crud`: added `reconnect_interval`, SQLite `initialization_queries` (including sequential failure abort semantics), `app().hasDbClient` / `hasFastDbClient` timing and `is_fast` split, `SqlBinder::operator>>` compile-time check, `const std::string_view` binding, `Field::sqlType()`, and bounded PostgreSQL prepared-statement cache.
   - `drogon-gen-orm-model` & `drogon-create-controller`: documented `--namespace <name>` (space-separated) and `model.json` `"namespace"`, global `drogon_ctl` `-se`/`-he` flags, and HTTP `400` on invalid integer path parameters.
   - `drogon-gen-http-client`, `drogon-gen-cmake`, `drogon-gen-test`, `drogon-setup-config`, `drogon-gen-csp-view`: added `HttpClient::addHeader` / `outstandingRequests`, `DROGON_USE_BOOST_UUID` & `jsoncpp_static`, `drogon_test` batch `-r <tests...>` & clean return, `bytesSize` `'6'` fix note, and re-anchored all shifted `file:line` citations (`create_view.cc`, `create_model.cc`, `create_controller.cc`, `ConfigLoader.cc`).
+  - Follow-up citation alignment (#27): verified and updated remaining `drogon_test.h` line count (`767`), `ConfigLoader.cc` `loadListeners` (`:654-686`) / `loadSSL` (`:693`/`:692`) / `log_level` (`:169-185`), and `HttpAppFramework.h` `getFastRedisClient` (`:1437`).
 - **New advisory hook rule `CPP.011` (`hooks/posttooluse.py`)**: warns on `co_await` inside callback-style `WebSocketController<T>` (suggesting `WebSocketCoroController<T>` or `// drogon-scan-ignore: CPP.011` for intentional `drogon::async_run` bridges; `warning` severity so Antigravity `PreToolUse` never hard-blocks valid code; ReDoS-bounded regex). Updated `CPP.003` message (`WS_CORO_PATH_ADD`) and shifted line citations in `CPP.007`/`CFG.001`/`CFG.002`.
 - **Tests & fact guards**: added `CPP.011` positive/negative/ReDoS/Antigravity tests in `tests/test_posttooluse.py`; re-anchored 7 shifted `REQUIRED` line citations and added 8 v1.9.14 positive canaries in `tests/test_skills_facts.py` (`REQUIRED` 46 -> 54).
 
