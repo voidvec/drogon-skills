@@ -6,6 +6,24 @@
 
 ## [Unreleased]
 
+## [0.9.1] - 2026-12-25
+
+### Fixed — Drogon v1.9.14 skill audit corrections (#30)
+
+- **ORM column metadata & API names (`drogon-gen-orm-crud`, `docs/UPGRADE-V1.9.14-DESIGN.md`)**: corrected `SqlFieldType` → `SqlType` & `ColumnMeta` (`Result.h:38-61, 94-112`) and documented the full `Field` metadata interface (`sqlType()`, `nativeTypeName()`, `columnLength()`, `precision()`, `scale()`, `isNullable()`, `isUnsigned()` — `Field.h:69-108`).
+- **Coroutine handler templates (`drogon-gen-orm-crud`, `drogon-gen-coroutine-handler`, `drogon-gen-http-client`)**: fixed `select + coroutine` `Task<HttpResponsePtr>` handler signature to pass `req` by value without a `callback` parameter (`HttpBinder.h:417-423`); replaced default-200 `HttpResponse::newHttpResponse()` returns in `catch` blocks with `k500InternalServerError` / `k502BadGateway`.
+- **Plugin docs consistency (`drogon-gen-plugin`)**: unified `initAndStart()` timing wording (`inside app().run(), before event loops start`) and fixed double-call typo `app().getPlugin<T>()()` → `app().getPlugin<T>()` (returning `T*`; noting `getSharedPlugin<T>()` for `std::shared_ptr<T>`).
+
+### Added — High-value v1.9.14 API documentation (#30)
+
+- `drogon-gen-orm-crud`: `TransactionType` (`Deferred` / `Immediate` / `Exclusive`), `DbClient::execSqlCoro(sql, const std::vector<T> &)`, and `RawParameter`.
+- `drogon-gen-coroutine-handler`: `when_all`, `queueInLoopCoro`, and `drogon::Mutex`.
+- `drogon-gen-http-client`: memory-buffer `UploadFile` constructor and `HttpResponse::setCloseConnection` / `setAllowCompression`.
+
+### Changed — CI & publishing infrastructure (#29)
+
+- Switched macOS CI runner to `macos-15-intel`, bumped GitHub Actions to Node 24, and prepared OIDC trusted publishing.
+
 ## [0.9.0] - 2026-12-24
 
 ### Changed — Upgrade baseline to drogon v1.9.14
