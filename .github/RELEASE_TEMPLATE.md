@@ -2,15 +2,14 @@
 
 ## What's new
 
-This release upgrades the `drogon-skills` source-verified baseline from **drogon v1.9.13** to **drogon v1.9.14** and adds advisory hook rule **`CPP.011`**. See `CHANGELOG.md` `[0.9.0]` for full details.
+Patch release following `v0.9.0` with Drogon v1.9.14 skill audit fixes, additional API documentation, and CI/publishing updates. See `CHANGELOG.md` `[0.9.1]` for full details.
 
-- **Drogon v1.9.14 baseline & skills upgrade**: updated `docs/RULES.source.md`, all generated host artifacts (`CLAUDE.md`, `AGENTS.md`, `GEMINI.md`, `rules/AGENTS.md`, `.cursor-plugin/rules/drogon-plugin.mdc`), bilingual READMEs, `docs/SKILL-AUTHORING.md`, and affected skills against `drogon` `refs/tags/v1.9.14` (see `docs/UPGRADE-V1.9.14-DESIGN.md`).
-  - `drogon-gen-websocket`: C++20 `WebSocketCoroController<T>` / `WS_CORO_PATH_*` guide & caveats (`try/catch`, per-connection concurrency interleaving, `AutoCreation=false` singleton dispatch) plus copy-on-write `PubSubService` callback-safe subscription notes.
-  - `drogon-gen-db-config` & `drogon-gen-orm-crud`: `reconnect_interval`, SQLite `initialization_queries`, `app().hasDbClient` / `hasFastDbClient`, `SqlBinder::operator>>` compile-time check, `const std::string_view` binding, `Field::sqlType()`, and bounded PostgreSQL prepared-statement cache.
-  - `drogon-gen-orm-model` & `drogon-create-controller`: `--namespace <name>` (space-separated) & `model.json` `"namespace"`, global `drogon_ctl` `-se`/`-he` flags, and HTTP `400` on invalid integer path parameters.
-  - `drogon-gen-http-client`, `drogon-gen-cmake`, `drogon-gen-test`, `drogon-setup-config`, `drogon-gen-csp-view`: `HttpClient::addHeader` / `outstandingRequests`, `DROGON_USE_BOOST_UUID` & `jsoncpp_static`, `drogon_test` batch `-r <tests...>` & clean return, `bytesSize` `'6'` fix note, and re-anchored `file:line` citations.
-- **New advisory hook rule `CPP.011` (`hooks/posttooluse.py`)**: warns on `co_await` inside callback-style `WebSocketController<T>` (suggesting `WebSocketCoroController<T>` or `// drogon-scan-ignore: CPP.011` for intentional `drogon::async_run` bridges; `warning` severity so Antigravity `PreToolUse` never hard-blocks valid code; ReDoS-bounded regex). Updated `CPP.003` (`WS_CORO_PATH_ADD`) and shifted citations in `CPP.007`/`CFG.001`/`CFG.002`.
-- **Tests & fact guards**: added `CPP.011` positive/negative/ReDoS/Antigravity tests and 8 v1.9.14 positive canaries (`REQUIRED` 46 -> 54).
+- **Drogon v1.9.14 skill audit fixes (#30)**:
+  - `drogon-gen-orm-crud` & `docs/UPGRADE-V1.9.14-DESIGN.md`: corrected `SqlFieldType` → `SqlType` & `ColumnMeta`, and documented full `Field` column metadata accessors (`sqlType`, `nativeTypeName`, `columnLength`, `precision`, `scale`, `isNullable`, `isUnsigned`).
+  - `drogon-gen-orm-crud`, `drogon-gen-coroutine-handler`, `drogon-gen-http-client`: fixed `Task<HttpResponsePtr>` handler template signature (pass `req` by value, remove `callback`) and changed exception-path responses from default `200 OK` to `k500InternalServerError` / `k502BadGateway`.
+  - `drogon-gen-plugin`: unified `initAndStart()` timing description (`inside app().run()`) and fixed `app().getPlugin<T>()()` → `app().getPlugin<T>()` (plus `getSharedPlugin<T>()` note).
+- **Additional source-verified APIs (#30)**: `TransactionType` (`Deferred`/`Immediate`/`Exclusive`), `execSqlCoro(sql, vector<T>)`, `RawParameter`, `when_all`, `queueInLoopCoro`, `drogon::Mutex`, memory-buffer `UploadFile`, and `HttpResponse::setCloseConnection` / `setAllowCompression`.
+- **CI & publishing (#29)**: switched macOS runner to `macos-15-intel`, bumped GitHub Actions to Node 24, and prepared OIDC trusted publishing.
 
 ## Assets
 

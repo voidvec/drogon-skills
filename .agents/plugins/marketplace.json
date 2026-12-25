@@ -15,7 +15,7 @@
         "authentication": "ON_INSTALL"
       },
       "category": "Software development",
-      "version": "0.9.0",
+      "version": "0.9.1",
       "description": "Drogon C++ backend development rules and skills: write correct async code on the Drogon framework and avoid high-frequency callback/event-loop pitfalls. Works with Claude Code, ZCode, Codex, Cursor, VS Code (Copilot), Gemini CLI and other coding agents."
     }
   ]
